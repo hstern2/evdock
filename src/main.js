@@ -1,0 +1,1028 @@
+import * as NGL from 'ngl';
+import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color } from 'three';
+import './style.css';
+
+document.getElementById('app').innerHTML = [
+  '<div class="shell"><aside>',
+  '<h1>EvDock</h1>',
+  '<section><h2>Structures</h2>',
+  '<div class="load-row"><input id="pdb-id" aria-label="PDB ID to fetch" placeholder="PDB ID · e.g. 1HSG" maxlength="4"><button id="fetch">Fetch</button></div>',
+  '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
+  '<div id="status" role="status"></div><div id="groups"></div></section>',
+  '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div>',
+  '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
+  '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label>',
+  '<button id="cleanup" disabled>Cleanup clashes</button></section>',
+  '<section class="actions"><div><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div>',
+  '<div><button id="fit" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div></section>',
+  '</aside><main><div id="viewport"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="gizmo" hidden>',
+  '<button id="rotate-handle" title="Rotate selected groups" aria-label="Rotate selected groups"><svg viewBox="0 0 68 68" aria-hidden="true"><g class="ring-back"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/></g><g class="ring-front"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/><path d="M57 28 L63 34 L57 40 M28 10 L34 4 L40 10"/></g></svg></button>',
+  '<button id="move-handle" title="Move selected groups" aria-label="Move selected groups">✥</button>',
+  '</div></main></div>'
+].join('');
+
+const $ = id => document.getElementById(id);
+const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1, tooltip: false });
+stage.setParameters({ cameraType: 'perspective', clipNear: 0, clipDist: 0.1 });
+stage.viewer.renderer.setClearColor(0xffffff, 1);
+stage.mouseControls.remove('clickPick-*');
+stage.mouseControls.remove('hoverPick');
+stage.mouseControls.remove('drag-ctrl-shift-left');
+stage.mouseControls.remove('drag-ctrl-shift-right');
+stage.mouseControls.add('clickPick-left', (_stage, pick) => {
+  if (gesture) return;
+  const group = groups.find(item => item.component === pick?.component);
+  if (!group) return;
+  if (selected.has(group)) selected.delete(group); else selected.add(group);
+  colorGroup(group);
+  renderGroups();
+});
+
+const groups = [];
+const selected = new Set();
+const analysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
+const liveAnalysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
+const CONTACT_LIMIT = 128;
+const DISTANCE_LIMIT = 64;
+const CLASH_LIMIT = 48;
+const STICK_LIMIT = 2000;
+const contactColors = { hydrophobic: '#df9e40', hbond: '#32a8cf', salt: '#a76cc5', piStack: '#508cda', cationPi: '#b36dbb', polar: '#66b5a4', metal: '#6a83a8' };
+const contactCutoffs = { cationPi: 6.2, piStack: 5.8, hydrophobic: 4.3, hbond: 3.8,
+  salt: 4.3, metal: 3.3, polar: 4.3 };
+const contactKinds = ['metal', 'salt', 'piStack', 'cationPi', 'hbond', 'hydrophobic', 'polar'];
+const contactKindLimits = { metal: 3, salt: 3, piStack: 3, cationPi: 3, hbond: 5, hydrophobic: 5, polar: 3 };
+const contactMesh = new InstancedMesh(new CylinderGeometry(0.055, 0.055, 1, 6),
+  new MeshBasicMaterial({ transparent: true, opacity: 0.9, depthTest: true }), CONTACT_LIMIT);
+contactMesh.count = 0;
+contactMesh.frustumCulled = false;
+stage.viewer.translationGroup.add(contactMesh);
+const stickMesh = new InstancedMesh(new CylinderGeometry(0.10, 0.10, 1, 6),
+  new MeshBasicMaterial({ transparent: true, opacity: 0.95, depthTest: true }), STICK_LIMIT);
+stickMesh.count = 0;
+stickMesh.frustumCulled = false;
+stage.viewer.translationGroup.add(stickMesh);
+const stickOwners = [];
+const history = [];
+const colors = ['#4c83ad', '#b57c48', '#5c9571', '#866cac'];
+const sulfurColor = '#8f8000';
+const heteroColors = { N: '#3050f8', O: '#ff0d0d', S: sulfurColor, P: '#ff8000', F: '#90e050', CL: '#1ff01f', BR: '#a62929', I: '#940094', SE: '#ffa100' };
+const elementScheme = NGL.ColormakerRegistry.getScheme({ scheme: 'element' });
+const sulfurHex = new Color(sulfurColor).getHex();
+const ligandColors = NGL.ColormakerRegistry.addScheme(function () {
+  this.atomColor = atom => atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
+});
+const polymerHetero = new Set(['MSE', 'SEC', 'SEP', 'TPO', 'PTR', 'HYP', 'CSO', 'CME']);
+let historyIndex = 0;
+let sourceCount = 0;
+let loadCount = 0;
+let loadQueue = Promise.resolve();
+let gesture = null;
+let hovered = null;
+let analysisRevision = 0;
+let renderedRevision = 0;
+let fullRevision = 0;
+let analysisTimer = null;
+const scoreInFlight = { fast: false, full: false };
+const scorePending = { fast: null, full: null };
+let groupId = 0;
+let cleanupPending = false;
+let displayedPairs = [];
+let displayedTransforms = [];
+let overlayLines = [];
+let overlayClashes = [];
+const distanceLabels = [];
+const clashMarkers = [];
+
+function groupColor(group) {
+  if (hovered === group) return selected.has(group) ? '#ffbd4a' : '#43b5cc';
+  return selected.has(group) ? '#f2a436' : group.baseColor;
+}
+function groupLabel(group) { return `${group.sourceName} · ${group.name}`; }
+function stickColor(group, element) {
+  return new Color(heteroColors[element] || groupColor(group)).convertLinearToSRGB();
+}
+function colorGroup(group) {
+  if (!group?.representation) return;
+  group.representation.setColor(groupColor(group));
+  let changed = false;
+  for (let i = 0; i < stickOwners.length; i++) {
+    const owner = stickOwners[i];
+    if (owner.group === group && !heteroColors[owner.element]) {
+      stickMesh.setColorAt(i, stickColor(group, owner.element));
+      changed = true;
+    }
+  }
+  if (changed && stickMesh.instanceColor) stickMesh.instanceColor.needsUpdate = true;
+  stage.viewer.requestRender();
+}
+function hoverGroup(group) {
+  if (hovered === group) return;
+  const previous = hovered;
+  hovered = group;
+  colorGroup(previous);
+  colorGroup(group);
+  for (const item of groups) {
+    item.row?.classList.toggle('hovered', item === group);
+  }
+}
+stage.signals.hovered.add(pick => {
+  if (!gesture) hoverGroup(groups.find(group => group.component === pick?.component) || null);
+});
+
+function sendToStreamlit(type, data) {
+  window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, '*');
+}
+sendToStreamlit('streamlit:componentReady', { apiVersion: 1 });
+function fitFrame() {
+  let height = 850;
+  try { height = window.parent.innerHeight; } catch {}
+  sendToStreamlit('streamlit:setFrameHeight', { height });
+}
+fitFrame();
+try { window.parent.addEventListener('resize', fitFrame); } catch {}
+new ResizeObserver(() => { stage.handleResize(); positionHandle(); positionClashMarkers(); positionDistanceLabels(); }).observe(document.body);
+stage.viewerControls.signals.changed.add(() => { positionHandle(); positionClashMarkers(); positionDistanceLabels(); });
+
+function status(message) { $('status').textContent = message; }
+function element(line) {
+  return (line.slice(76, 78).trim() || line.slice(12, 16).trim().replace(/[0-9]/g, '').slice(0, 1)).toUpperCase();
+}
+function parsePdb(text, sourceName) {
+  const buckets = new Map();
+  let model = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('MODEL ')) { if (++model > 1) break; }
+    if (!line.startsWith('ATOM  ') && !line.startsWith('HETATM')) continue;
+    if (line[16] !== ' ' && line[16] !== 'A') continue;
+    const x = Number(line.slice(30, 38)), y = Number(line.slice(38, 46)), z = Number(line.slice(46, 54));
+    if (![x, y, z].every(Number.isFinite)) continue;
+    const chain = line[21].trim() || '_';
+    const residue = line.slice(17, 20).trim();
+    if (residue === 'HOH' || residue === 'WAT' || residue === 'DOD') continue;
+    const ligand = line.startsWith('HETATM') && !polymerHetero.has(residue);
+    const key = ligand ? 'L:' + chain + ':' + line.slice(22, 27) + ':' + residue : 'P:' + chain;
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        type: ligand ? 'ligand' : 'protein',
+        name: ligand ? residue + ' ' + chain + line.slice(22, 26).trim() : 'Chain ' + chain,
+        sourceName, atoms: []
+      });
+    }
+    buckets.get(key).atoms.push({ line, x, y, z, element: element(line), atomName: line.slice(12, 16).trim(),
+      residue: residue + ' ' + chain + line.slice(22, 27).trim() });
+  }
+  return [...buckets.values()].filter(group => group.atoms.length);
+}
+function centeredPdb(group) {
+  return group.atoms.map(atom => {
+    const xyz = [atom.x, atom.y, atom.z].map((value, i) => (value - group.center[i]).toFixed(3).padStart(8)).join('');
+    return atom.line.slice(0, 30) + xyz + atom.line.slice(54);
+  }).join('\n') + '\nEND\n';
+}
+function world(group, atom, out = new Vector3()) {
+  return out.set(atom.x - group.center[0], atom.y - group.center[1], atom.z - group.center[2]).applyMatrix4(group.component.matrix);
+}
+const overlayAxis = new Vector3(0, 1, 0);
+const emptySegment = new Matrix4().makeScale(0, 0, 0);
+const segmentMid = new Vector3(), segmentDir = new Vector3(), segmentScale = new Vector3();
+const segmentRotation = new Quaternion(), segmentMatrix = new Matrix4();
+function setSegment(mesh, index, start, end) {
+  segmentDir.subVectors(end, start);
+  const length = segmentDir.length();
+  if (length < 1e-5) { mesh.setMatrixAt(index, emptySegment); return; }
+  segmentMid.addVectors(start, end).multiplyScalar(0.5);
+  segmentRotation.setFromUnitVectors(overlayAxis, segmentDir.divideScalar(length));
+  segmentScale.set(1, length, 1);
+  segmentMatrix.compose(segmentMid, segmentRotation, segmentScale);
+  mesh.setMatrixAt(index, segmentMatrix);
+}
+function positionClashMarkers() {
+  const width = $('viewport').clientWidth, height = $('viewport').clientHeight;
+  for (let i = 0; i < clashMarkers.length; i++) {
+    const marker = clashMarkers[i], site = overlayClashes[i];
+    if (!site?.visible) { marker.hidden = true; continue; }
+    const label = marker.distanceLabel;
+    label.hidden = !$('distances').checked;
+    if (!label.hidden) {
+      const value = `${site.distance.toFixed(1)} Å`;
+      if (label.textContent !== value) label.textContent = value;
+    }
+    const point = stage.viewerControls.getPositionOnCanvas(site.midpoint);
+    const x = point.x, y = height - point.y;
+    marker.hidden = !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > width || y < 0 || y > height;
+    if (!marker.hidden) { marker.style.left = `${x}px`; marker.style.top = `${y}px`; }
+  }
+}
+function positionDistanceLabels() {
+  if (!$('distances').checked) return;
+  const width = $('viewport').clientWidth, height = $('viewport').clientHeight;
+  const placed = [];
+  for (let i = 0; i < distanceLabels.length; i++) {
+    const label = distanceLabels[i], line = overlayLines[i];
+    if (!line?.visible) { label.hidden = true; continue; }
+    const point = stage.viewerControls.getPositionOnCanvas(line.midpoint);
+    const x = point.x, y = height - point.y;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > width || y < 0 || y > height ||
+        placed.some(other => Math.abs(x - other.x) < 30 && Math.abs(y - other.y) < 16)) {
+      label.hidden = true; continue;
+    }
+    placed.push({ x, y });
+    const value = `${line.distance.toFixed(1)} Å`;
+    if (label.textContent !== value) label.textContent = value;
+    if (label.dataset.kind !== line.kind) {
+      label.style.color = contactColors[line.kind];
+      label.dataset.kind = line.kind;
+    }
+    label.style.left = `${x}px`;
+    label.style.top = `${y}px`;
+    label.hidden = false;
+  }
+}
+$('distances').addEventListener('change', event => {
+  if (event.target.checked && !distanceLabels.length) {
+    for (let i = 0; i < DISTANCE_LIMIT; i++) {
+      const label = document.createElement('span');
+      label.className = 'distance-label';
+      label.hidden = true;
+      $('distance-labels').append(label);
+      distanceLabels.push(label);
+    }
+  }
+  if (event.target.checked) updateOverlayPositions();
+  else {
+    for (const label of distanceLabels) label.hidden = true;
+    positionClashMarkers();
+  }
+});
+function updateOverlayPositions() {
+  const a = new Vector3(), b = new Vector3(), start = new Vector3(), end = new Vector3();
+  const activeResidues = new Set();
+  const visibleGroupSet = new Set(groups);
+  const inverseMatrices = new Map();
+  for (let i = 0; i < overlayLines.length; i++) {
+    const line = overlayLines[i];
+    line.visible = false;
+    if (!visibleGroupSet.has(line.groupA) || !visibleGroupSet.has(line.groupB)) {
+      contactMesh.setMatrixAt(i, emptySegment); continue;
+    }
+    a.copy(line.localA).applyMatrix4(line.groupA.component.matrix);
+    b.copy(line.localB).applyMatrix4(line.groupB.component.matrix);
+    // A contact from an older score is useful only while the relative pose is close.
+    // Compare in B's frame so moving or rotating both groups together stays valid.
+    let inverseB = inverseMatrices.get(line.groupB);
+    if (!inverseB) {
+      inverseB = line.groupB.component.matrix.clone().invert();
+      inverseMatrices.set(line.groupB, inverseB);
+    }
+    if (start.copy(a).applyMatrix4(inverseB).distanceToSquared(line.relativeA) > 1.5 ** 2) {
+      contactMesh.setMatrixAt(i, emptySegment); continue;
+    }
+    const cutoff = contactCutoffs[line.kind] || 5.8;
+    if (a.distanceToSquared(b) > cutoff * cutoff) {
+      contactMesh.setMatrixAt(i, emptySegment); continue;
+    }
+    setSegment(contactMesh, i, a, b);
+    if ($('distances').checked && i < DISTANCE_LIMIT) {
+      line.visible = true;
+      line.distance = a.distanceTo(b);
+      if (!line.midpoint) line.midpoint = new Vector3();
+      line.midpoint.addVectors(a, b).multiplyScalar(0.5);
+    }
+    activeResidues.add(line.groupA.id + '|' + line.aResidue);
+    activeResidues.add(line.groupB.id + '|' + line.bResidue);
+  }
+  contactMesh.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < overlayClashes.length; i++) {
+    const site = overlayClashes[i];
+    site.visible = false;
+    if (!visibleGroupSet.has(site.groupA) || !visibleGroupSet.has(site.groupB)) continue;
+    a.copy(site.localA).applyMatrix4(site.groupA.component.matrix);
+    b.copy(site.localB).applyMatrix4(site.groupB.component.matrix);
+    let inverseB = inverseMatrices.get(site.groupB);
+    if (!inverseB) {
+      inverseB = site.groupB.component.matrix.clone().invert();
+      inverseMatrices.set(site.groupB, inverseB);
+    }
+    if (start.copy(a).applyMatrix4(inverseB).distanceToSquared(site.relativeA) > 1.5 ** 2) continue;
+    const distance2 = a.distanceToSquared(b);
+    if (distance2 >= site.limit ** 2) continue;
+    site.visible = true;
+    if ($('distances').checked) site.distance = Math.sqrt(distance2);
+    if (!site.midpoint) site.midpoint = new Vector3();
+    site.midpoint.addVectors(a, b).multiplyScalar(0.5);
+    activeResidues.add(site.groupA.id + '|' + site.aResidue);
+    activeResidues.add(site.groupB.id + '|' + site.bResidue);
+  }
+  for (let i = 0; i < stickOwners.length; i++) {
+    const item = stickOwners[i];
+    if (!visibleGroupSet.has(item.group) || !activeResidues.has(item.group.id + '|' + item.bond.residue)) {
+      stickMesh.setMatrixAt(i, emptySegment); continue;
+    }
+    world(item.group, item.bond.a, a);
+    world(item.group, item.bond.b, b);
+    start.copy(a).lerp(b, item.from);
+    end.copy(a).lerp(b, item.to);
+    setSegment(stickMesh, i, start, end);
+  }
+  stickMesh.instanceMatrix.needsUpdate = true;
+  positionClashMarkers();
+  positionDistanceLabels();
+  stage.viewer.requestRender();
+}
+function transform(group) {
+  return { position: group.component.position.toArray(), rotation: group.component.quaternion.toArray() };
+}
+function applyTransform(group, state) {
+  group.component.position.fromArray(state.position);
+  group.component.quaternion.fromArray(state.rotation);
+  group.component.updateMatrix();
+}
+function scheduleAnalysis(delay = 0, fast = false) {
+  ++analysisRevision;
+  scorePending[fast ? 'full' : 'fast'] = null;
+  if (delay && analysisTimer) return;
+  if (analysisTimer) clearTimeout(analysisTimer);
+  analysisTimer = setTimeout(() => {
+    analysisTimer = null;
+    const lane = fast ? 'fast' : 'full';
+    scorePending[lane] = { type: 'score', revision: analysisRevision, fast,
+      transforms: groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray() })) };
+    sendPendingScore(lane);
+  }, delay);
+}
+function scoreBoth() {
+  if (analysisTimer) clearTimeout(analysisTimer);
+  analysisTimer = null;
+  const revision = ++analysisRevision;
+  const transforms = groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray() }));
+  scorePending.fast = { type: 'score', revision, fast: true, transforms };
+  scorePending.full = { type: 'score', revision, fast: false, transforms };
+  sendPendingScore('fast');
+  sendPendingScore('full');
+}
+function sendPendingScore(lane) {
+  if (scoreInFlight[lane] || !scorePending[lane]) return;
+  scoreInFlight[lane] = true;
+  (lane === 'fast' ? liveAnalysis : analysis).postMessage(scorePending[lane]);
+  scorePending[lane] = null;
+}
+function chooseContactLines(pairs) {
+  const previous = new Set(overlayLines.map(line => line.key));
+  const contactPairs = pairs.filter(pair => pair.lines?.length);
+  const pairBudget = Math.min(24, Math.max(1, Math.floor(CONTACT_LIMIT / (contactPairs.length || 1))));
+  const lines = [];
+  for (const pair of contactPairs) {
+    if (lines.length >= CONTACT_LIMIT) break;
+    const pairLines = [];
+    const byKind = new Map(contactKinds.map(kind => [kind, []]));
+    for (const line of pair.lines) {
+      const bucket = byKind.get(line.kind);
+      if (bucket) bucket.push({ ...line,
+        key: `${line.aGroup}|${line.bGroup}|${line.aResidue}|${line.bResidue}|${line.kind}` });
+    }
+    for (const kind of contactKinds) {
+      const ordered = byKind.get(kind).sort((a, b) => a.d2 - b.d2 - 0.5 * (Number(previous.has(a.key)) - Number(previous.has(b.key))));
+      let added = 0;
+      for (const spacing of [3, 0]) for (const line of ordered) {
+        if (added >= contactKindLimits[kind] || pairLines.length >= pairBudget) break;
+        if (pairLines.includes(line)) continue;
+        const midpoint = line.a.map((value, i) => (value + line.b[i]) / 2);
+        if (spacing && pairLines.some(other => other.a.reduce((sum, value, i) =>
+          sum + (midpoint[i] - (value + other.b[i]) / 2) ** 2, 0) < spacing ** 2)) continue;
+        pairLines.push(line);
+        added++;
+      }
+      if (pairLines.length >= pairBudget) break;
+    }
+    lines.push(...pairLines.slice(0, CONTACT_LIMIT - lines.length));
+  }
+  return lines;
+}
+function chooseClashSites(pairs) {
+  const sites = pairs.flatMap(pair => pair.clashSites || []).sort((a, b) => b.overlap - a.overlap);
+  const chosen = [];
+  for (const site of sites) {
+    if (chosen.length >= CLASH_LIMIT) break;
+    const midpoint = site.a.map((value, i) => (value + site.b[i]) * 0.5);
+    if (chosen.some(other => other.midpoint.reduce((sum, value, i) => sum + (value - midpoint[i]) ** 2, 0) < 1.5 ** 2)) continue;
+    chosen.push({ ...site, midpoint });
+  }
+  return chosen;
+}
+function renderInterfaces(pairs) {
+  const section = $('interface-section');
+  const groupById = new Map(groups.map(group => [group.id, group]));
+  const activePairs = pairs.filter(pair => groupById.has(pair.a) && groupById.has(pair.b));
+  const visiblePairs = activePairs.filter(pair => pair.contacts > 0 || pair.clashes > 0);
+  section.hidden = groups.length < 2;
+  $('cleanup').disabled = cleanupPending || !!gesture || renderedRevision !== analysisRevision ||
+    !visiblePairs.some(pair => pair.clashes > 0);
+  const container = $('interfaces');
+  container.replaceChildren();
+  for (const pair of visiblePairs) {
+    const a = groupById.get(pair.a);
+    const b = groupById.get(pair.b);
+    if (!a || !b) continue;
+    const card = document.createElement('div');
+    card.className = 'interface';
+    const title = document.createElement('strong');
+    title.textContent = `${groupLabel(a)} | ${groupLabel(b)}`;
+    title.title = title.textContent;
+    const values = document.createElement('span');
+    values.textContent = `${pair.contacts} contact${pair.contacts === 1 ? '' : 's'} · ${pair.clashes} clash${pair.clashes === 1 ? '' : 'es'}`;
+    values.title = 'Approximate heavy-atom overlaps greater than 0.6 Å';
+    card.append(title, values);
+    if (a.type === 'protein' && b.type === 'protein') {
+      const pending = pair.bsa === null || gesture && !gesture.preservesInterfaces;
+      const estimate = document.createElement('span');
+      estimate.textContent = pending ? 'PRODIGY ΔG: …' : Number.isFinite(pair.affinity) ?
+        `PRODIGY ΔG: ${pair.affinity.toFixed(1)} kcal/mol` : 'PRODIGY ΔG: unavailable';
+      estimate.title = pending ? 'Recalculates when dragging ends' :
+        pair.clashes > Math.max(20, pair.contacts * 0.2) ? 'Severely clashed pose; estimate may be unreliable' :
+        'Published contact model with approximate browser-side surface areas';
+      card.append(estimate);
+    }
+    if (a.type === 'protein' && b.type === 'protein' && Number.isFinite(pair.bsa)) {
+      const area = document.createElement('span');
+      area.textContent = `Buried surface area: ${pair.bsa.toFixed(1)} Å²`;
+      area.title = 'Approximate solvent-accessible surface area buried at this interface';
+      card.append(area);
+    }
+    container.append(card);
+  }
+  const lines = chooseContactLines(activePairs);
+  const inverseById = new Map(displayedTransforms.map(item => [item.id, new Matrix4().fromArray(item.matrix).invert()]));
+  overlayLines = lines.flatMap(line => {
+    const groupA = groupById.get(line.aGroup), groupB = groupById.get(line.bGroup);
+    const inverseA = inverseById.get(line.aGroup), inverseB = inverseById.get(line.bGroup);
+    if (!groupA || !groupB || !inverseA || !inverseB) return [];
+    return [{ groupA, groupB, key: line.key, kind: line.kind, aResidue: line.aResidue, bResidue: line.bResidue,
+      localA: new Vector3(...line.a).applyMatrix4(inverseA),
+      localB: new Vector3(...line.b).applyMatrix4(inverseB),
+      relativeA: new Vector3(...line.a).applyMatrix4(inverseB) }];
+  });
+  overlayClashes = chooseClashSites(activePairs).flatMap(site => {
+    const groupA = groupById.get(site.aGroup), groupB = groupById.get(site.bGroup);
+    const inverseA = inverseById.get(site.aGroup), inverseB = inverseById.get(site.bGroup);
+    if (!groupA || !groupB || !inverseA || !inverseB) return [];
+    return [{ groupA, groupB, aResidue: site.aResidue, bResidue: site.bResidue, limit: site.limit,
+      localA: new Vector3(...site.a).applyMatrix4(inverseA),
+      localB: new Vector3(...site.b).applyMatrix4(inverseB),
+      relativeA: new Vector3(...site.a).applyMatrix4(inverseB) }];
+  });
+  while (clashMarkers.length < overlayClashes.length) {
+    const marker = document.createElement('span');
+    marker.className = 'clash-marker';
+    marker.textContent = '×';
+    const label = document.createElement('span');
+    label.className = 'clash-distance';
+    label.hidden = true;
+    marker.append(label);
+    marker.distanceLabel = label;
+    marker.hidden = true;
+    $('clash-markers').append(marker);
+    clashMarkers.push(marker);
+  }
+  for (let i = 0; i < overlayLines.length; i++) contactMesh.setColorAt(i, new Color(contactColors[overlayLines[i].kind]));
+  contactMesh.count = overlayLines.length;
+  if (contactMesh.instanceColor) contactMesh.instanceColor.needsUpdate = true;
+  const residuesByGroup = new Map();
+  for (const line of [...overlayLines, ...overlayClashes]) {
+    for (const [group, residue] of [[line.groupA, line.aResidue], [line.groupB, line.bResidue]]) {
+      if (!residuesByGroup.has(group.id)) residuesByGroup.set(group.id, new Set());
+      residuesByGroup.get(group.id).add(residue);
+    }
+  }
+  stickOwners.length = 0;
+  function addStick(group, bond, from, to, element) {
+    stickMesh.setColorAt(stickOwners.length, stickColor(group, element));
+    stickOwners.push({ group, bond, from, to, element });
+  }
+  for (const group of groups) for (const residue of residuesByGroup.get(group.id) || []) for (const bond of group.bondsByResidue.get(residue) || []) {
+    const split = (heteroColors[bond.a.element] || '') !== (heteroColors[bond.b.element] || '');
+    if (stickOwners.length + (split ? 2 : 1) > STICK_LIMIT) continue;
+    if (split) {
+      addStick(group, bond, 0, 0.5, bond.a.element);
+      addStick(group, bond, 0.5, 1, bond.b.element);
+    } else addStick(group, bond, 0, 1, bond.a.element);
+  }
+  stickMesh.count = stickOwners.length;
+  if (stickMesh.instanceColor) stickMesh.instanceColor.needsUpdate = true;
+  updateOverlayPositions();
+}
+function makeBonds(group) {
+  const residues = new Map();
+  for (const atom of group.atoms) {
+    if (atom.element === 'H' || atom.element === 'D') continue;
+    if (!residues.has(atom.residue)) residues.set(atom.residue, []);
+    residues.get(atom.residue).push(atom);
+  }
+  const bonds = [];
+  for (const [residue, atoms] of residues) for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) {
+    const a = atoms[i], b = atoms[j];
+    const d2 = (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+    if (d2 > 0.6 ** 2 && d2 < 1.95 ** 2) bonds.push({ residue, a, b });
+  }
+  return bonds;
+}
+function handleAnalysisMessage(event) {
+  const data = event.data;
+  if (data.type === 'score') {
+    const lane = data.fast ? 'fast' : 'full';
+    scoreInFlight[lane] = false;
+    sendPendingScore(lane);
+  }
+  if (data.type === 'score' && (data.revision === analysisRevision ||
+      data.fast && gesture && data.revision > renderedRevision && data.revision < analysisRevision) &&
+      (!data.fast || data.revision !== fullRevision)) {
+    if (!data.fast) fullRevision = data.revision;
+    renderedRevision = data.revision;
+    displayedPairs = data.pairs;
+    displayedTransforms = data.transforms;
+    renderInterfaces(displayedPairs);
+  }
+  if (data.type === 'cleanup') {
+    cleanupPending = false;
+    $('cleanup').textContent = 'Cleanup clashes';
+    if (gesture || data.revision !== analysisRevision) return;
+    if (!data.transforms?.length) {
+      renderInterfaces(displayedPairs);
+      $('cleanup').textContent = 'No improvement';
+      setTimeout(() => { if (!cleanupPending) $('cleanup').textContent = 'Cleanup clashes'; }, 1800);
+      return;
+    }
+    const before = [], after = [];
+    for (const result of data.transforms) {
+      const group = groups.find(item => item.id === result.id);
+      if (!group) continue;
+      before.push({ group, state: transform(group) });
+      applyTransform(group, result.state);
+      after.push({ group, state: transform(group) });
+    }
+    positionHandle();
+    updateOverlayPositions();
+    if (before.length) record(before, after);
+    scoreBoth();
+  }
+}
+analysis.onmessage = handleAnalysisMessage;
+liveAnalysis.onmessage = handleAnalysisMessage;
+function analysisError() {
+  scoreInFlight.fast = scoreInFlight.full = false;
+  scorePending.fast = scorePending.full = null;
+  cleanupPending = false;
+  $('cleanup').textContent = 'Cleanup clashes';
+  status('Interface analysis stopped. Reload the page.');
+}
+analysis.onerror = analysisError;
+liveAnalysis.onerror = analysisError;
+function activeGroups() { return [...selected].filter(group => groups.includes(group)); }
+function selectionCentroid() {
+  const total = new Vector3();
+  let count = 0;
+  for (const group of activeGroups()) {
+    total.add(new Vector3().applyMatrix4(group.component.matrix).multiplyScalar(group.atoms.length));
+    count += group.atoms.length;
+  }
+  return count ? total.divideScalar(count) : null;
+}
+function positionHandle() {
+  const pivot = selectionCentroid();
+  const gizmo = $('gizmo');
+  if (!pivot) { gizmo.hidden = true; return; }
+  const point = stage.viewerControls.getPositionOnCanvas(pivot);
+  const x = point.x, y = $('viewport').clientHeight - point.y;
+  gizmo.style.left = x + 'px';
+  gizmo.style.top = y + 'px';
+  gizmo.hidden = x < 0 || x > $('viewport').clientWidth || y < 0 || y > $('viewport').clientHeight;
+}
+function renderGroups() {
+  $('groups').replaceChildren();
+  for (const group of groups) {
+    const row = document.createElement('div');
+    row.className = 'group' + (selected.has(group) ? ' selected' : '');
+    row.classList.toggle('hovered', hovered === group);
+    row.addEventListener('mouseenter', () => hoverGroup(group));
+    row.addEventListener('mouseleave', () => hoverGroup(null));
+    group.row = row;
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.setAttribute('aria-label', 'Select ' + group.sourceName + ' ' + group.name);
+    check.checked = selected.has(group);
+    check.addEventListener('change', () => {
+      if (gesture) { check.checked = selected.has(group); return; }
+      if (check.checked) selected.add(group); else selected.delete(group);
+      colorGroup(group);
+      renderGroups();
+    });
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + group.type;
+    badge.textContent = group.type === 'protein' ? 'P' : 'L';
+    const label = document.createElement('button');
+    label.className = 'group-label';
+    label.textContent = groupLabel(group);
+    label.addEventListener('click', () => {
+      if (gesture) return;
+      if (selected.has(group)) selected.delete(group); else selected.add(group);
+      colorGroup(group);
+      renderGroups();
+    });
+    const remove = document.createElement('button');
+    remove.className = 'group-delete';
+    remove.type = 'button';
+    remove.title = 'Delete ' + group.name;
+    remove.setAttribute('aria-label', 'Delete ' + group.name);
+    remove.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M7 5V3h6v2M6 7l1 10h6l1-10M9 9v5M11 9v5"/></svg>';
+    remove.disabled = loadCount > 0 || !!gesture;
+    remove.addEventListener('click', () => {
+      if (loadCount || gesture) return;
+      const state = removeGroup(group);
+      if (state) recordAction({ type: 'delete', group, ...state });
+    });
+    row.append(check, badge, label, remove);
+    $('groups').append(row);
+  }
+  positionHandle();
+}
+function waitForViewer() {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Viewer build timed out.')), 15000);
+    stage.tasks.onZeroOnce(() => { clearTimeout(timer); stage.viewer.render(); resolve(); });
+  });
+}
+async function mountGroup(group) {
+  if (group.nglStructure) {
+    const atoms = group.nglStructure.atomStore;
+    for (let i = 0; i < atoms.count; i++) {
+      atoms.x[i] -= group.center[0]; atoms.y[i] -= group.center[1]; atoms.z[i] -= group.center[2];
+    }
+    group.nglStructure.refreshPosition();
+    group.component = stage.addComponentFromObject(group.nglStructure);
+  } else {
+    group.component = await stage.loadFile(new Blob([centeredPdb(group)], { type: 'text/plain' }), { ext: 'pdb', defaultRepresentation: false });
+  }
+  try {
+    group.component.setPosition(group.center);
+    if (group.trace) {
+      group.baseColor = colors[group.paletteSlot];
+      group.representation = group.component.addRepresentation('tube', { color: group.baseColor, quality: 'medium', radiusType: 'size', radius: 0.28, radiusScale: 1 });
+      const trace = group.atoms.filter(atom => atom.atomName === 'CA' || atom.atomName === 'P' || atom.atomName === "C4'");
+      group.fitAtoms = trace.length ? trace : group.atoms;
+    } else {
+      group.baseColor = ligandColors;
+      const representation = group.type === 'ligand' && group.component.structure.bondStore.count === 0 ? 'spacefill' : 'ball+stick';
+      group.representation = group.component.addRepresentation(representation, { colorScheme: ligandColors, scale: group.type === 'protein' ? 0.55 : 0.8, aspectRatio: 1.8, multipleBond: 'symmetric' });
+      group.fitAtoms = group.atoms;
+    }
+    groups.push(group);
+    colorGroup(group);
+  } catch (error) {
+    stage.removeComponent(group.component);
+    throw error;
+  }
+}
+async function addStructure(text, name, format = 'pdb') {
+  if (format === 'sdf' && text.split('$$$$').filter(record => record.trim()).length > 1)
+    throw new Error('Upload one molecule per SDF file.');
+  const existingNames = new Set(groups.map(group => group.sourceName));
+  let sourceName = name, copy = 2;
+  while (existingNames.has(sourceName)) sourceName = `${name} ${copy++}`;
+  let structure = null;
+  if (format !== 'pdb') {
+    structure = await NGL.autoLoad(new Blob([text], { type: 'text/plain' }),
+      { ext: format, firstModelOnly: true });
+    text = new NGL.PdbWriter(structure).getData();
+  }
+  const parsed = parsePdb(text, sourceName);
+  if (!parsed.length) throw new Error('No atoms found.');
+  if (format === 'sdf') {
+    parsed[0].name = structure.id || 'Ligand';
+    parsed[0].nglStructure = structure;
+  }
+  const source = ++sourceCount;
+  const usedColors = new Set(groups.map(group => group.paletteSlot));
+  const paletteSlot = colors.findIndex((_, index) => !usedColors.has(index));
+  const colorSlot = paletteSlot >= 0 ? paletteSlot : new Set(groups.map(group => group.source)).size % colors.length;
+  const added = [];
+  try {
+    for (const group of parsed) {
+      group.source = source;
+      group.paletteSlot = colorSlot;
+      group.id = ++groupId;
+      group.center = [0, 0, 0];
+      for (const atom of group.atoms) {
+        group.center[0] += atom.x; group.center[1] += atom.y; group.center[2] += atom.z;
+      }
+      group.center = group.center.map(value => value / group.atoms.length);
+      group.trace = group.type === 'protein' && new Set(group.atoms.map(atom => atom.residue)).size >= 4;
+      group.bondsByResidue = new Map();
+      for (const bond of group.trace ? makeBonds(group) : []) {
+        if (!group.bondsByResidue.has(bond.residue)) group.bondsByResidue.set(bond.residue, []);
+        group.bondsByResidue.get(bond.residue).push(bond);
+      }
+      await mountGroup(group);
+      added.push(group);
+    }
+    await waitForViewer();
+  } catch (error) {
+    for (const group of added) {
+      groups.splice(groups.indexOf(group), 1);
+      stage.removeComponent(group.component);
+    }
+    renderGroups();
+    throw error;
+  }
+  renderGroups();
+  fitView();
+  stage.viewer.requestRender();
+  for (const group of added) {
+    const model = {
+      id: group.id, source: group.source, type: group.type,
+      atoms: group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D').map(atom => ({
+        x: atom.x - group.center[0], y: atom.y - group.center[1], z: atom.z - group.center[2],
+        element: atom.element, residue: atom.residue, resName: atom.line.slice(17, 20).trim(), atomName: atom.atomName
+      }))
+    };
+    analysis.postMessage({ type: 'add', group: model });
+    liveAnalysis.postMessage({ type: 'add', group: model, fastOnly: true });
+  }
+  scheduleAnalysis();
+}
+function queueLoad(work) {
+  loadCount++;
+  $('fetch').disabled = true;
+  $('files').disabled = true;
+  updateHistoryButtons();
+  loadQueue = loadQueue.then(async () => {
+    status('Loading…');
+    await work();
+    status('');
+  }).catch(error => status(error.message)).finally(() => {
+    loadCount--;
+    if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
+    updateHistoryButtons();
+  });
+  return loadQueue;
+}
+function projectedBounds() {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const scale = stage.viewerControls.getCanvasScaleFactor();
+  for (const group of groups) {
+    const atoms = group.fitAtoms;
+    const stride = Math.max(1, Math.ceil(atoms.length / 3000));
+    const pad = (group.type === 'ligand' ? 1.6 : 0.35) / scale;
+    for (let i = 0; i < atoms.length; i += stride) {
+      const point = stage.viewerControls.getPositionOnCanvas(world(group, atoms[i]));
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+      minX = Math.min(minX, point.x - pad); minY = Math.min(minY, point.y - pad);
+      maxX = Math.max(maxX, point.x + pad); maxY = Math.max(maxY, point.y + pad);
+    }
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+function fitView() {
+  if (!groups.length) return;
+  const controls = stage.viewerControls;
+  const width = $('viewport').clientWidth, height = $('viewport').clientHeight;
+  if (!width || !height) return;
+  const min = new Vector3(Infinity, Infinity, Infinity), max = new Vector3(-Infinity, -Infinity, -Infinity);
+  for (const group of groups) {
+    const atoms = group.fitAtoms, stride = Math.max(1, Math.ceil(atoms.length / 3000));
+    for (let i = 0; i < atoms.length; i += stride) {
+      const point = world(group, atoms[i]);
+      min.min(point); max.max(point);
+    }
+  }
+  controls.center(min.clone().add(max).multiplyScalar(0.5));
+  controls.distance(Math.max(15, min.distanceTo(max) * 1.5));
+  for (let i = 0; i < 3; i++) {
+    stage.viewer.camera.updateMatrixWorld();
+    const box = projectedBounds();
+    if (!box) break;
+    const ratio = Math.max((box.maxX - box.minX) / (width * 0.84), (box.maxY - box.minY) / (height * 0.84));
+    if (!Number.isFinite(ratio) || ratio <= 0) break;
+    controls.distance(controls.getCameraDistance() * ratio);
+  }
+  for (let i = 0; i < 3; i++) {
+    stage.viewer.camera.updateMatrixWorld();
+    const box = projectedBounds();
+    if (!box) break;
+    const dx = width / 2 - (box.minX + box.maxX) / 2;
+    const dy = height / 2 - (box.minY + box.maxY) / 2;
+    if (Math.abs(dx) + Math.abs(dy) < 1) break;
+    const orientation = controls.rotation.clone().invert().multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+    const scale = controls.getCanvasScaleFactor();
+    controls.translate(new Vector3(1, 0, 0).applyQuaternion(orientation).multiplyScalar(dx * scale)
+      .add(new Vector3(0, 1, 0).applyQuaternion(orientation).multiplyScalar(dy * scale)));
+  }
+  positionHandle();
+}
+function recordAction(action) {
+  history.splice(historyIndex);
+  history.push(action);
+  historyIndex = history.length;
+  updateHistoryButtons();
+}
+function record(before, after, preservesInterfaces = false) {
+  recordAction({ type: 'transform', before, after, preservesInterfaces });
+}
+function updateHistoryButtons() {
+  $('undo').disabled = loadCount > 0 || !!gesture || historyIndex === 0;
+  $('redo').disabled = loadCount > 0 || !!gesture || historyIndex === history.length;
+  $('fit').disabled = $('export').disabled = loadCount > 0 || !!gesture || groups.length === 0;
+  document.querySelectorAll('.group-delete').forEach(button => { button.disabled = loadCount > 0 || !!gesture; });
+}
+function removeGroup(group) {
+  const index = groups.indexOf(group);
+  if (index < 0) return null;
+  const wasSelected = selected.delete(group);
+  if (hovered === group) hoverGroup(null);
+  groups.splice(index, 1);
+  group.component.setVisibility(false);
+  group.row = null;
+  renderGroups();
+  renderInterfaces(displayedPairs);
+  scheduleAnalysis();
+  stage.viewer.requestRender();
+  return { index, wasSelected };
+}
+function restoreGroup(action) {
+  if (groups.includes(action.group)) return;
+  groups.splice(Math.min(action.index, groups.length), 0, action.group);
+  action.group.component.setVisibility(true);
+  if (action.wasSelected) selected.add(action.group);
+  colorGroup(action.group);
+  renderGroups();
+  renderInterfaces(displayedPairs);
+  scheduleAnalysis();
+  stage.viewer.requestRender();
+}
+function restore(entries, preservesInterfaces = false) {
+  for (const entry of entries) applyTransform(entry.group, entry.state);
+  positionHandle();
+  updateOverlayPositions();
+  if (!preservesInterfaces || entries.length !== groups.length || entries.some(entry => !groups.includes(entry.group)))
+    scheduleAnalysis();
+}
+function undo() {
+  if (!historyIndex || loadCount || gesture) return;
+  const action = history[--historyIndex];
+  if (action.type === 'delete') restoreGroup(action); else restore(action.before, action.preservesInterfaces);
+  updateHistoryButtons();
+}
+function redo() {
+  if (historyIndex === history.length || loadCount || gesture) return;
+  const action = history[historyIndex++];
+  if (action.type === 'delete') Object.assign(action, removeGroup(action.group)); else restore(action.after, action.preservesInterfaces);
+  updateHistoryButtons();
+}
+
+function startGesture(event, kind) {
+  if (event.button !== 0 || loadCount) return;
+  const targets = activeGroups();
+  if (!targets.length) return;
+  const pivot = selectionCentroid();
+  const before = targets.map(group => ({
+    group, state: transform(group),
+    localCenter: group.component.getCenterUntransformed().clone(),
+    worldCenter: group.component.getCenter().clone()
+  }));
+  const orientation = stage.viewerControls.rotation.clone().invert()
+    .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+  gesture = { kind, before, pivot, x: event.clientX, y: event.clientY, orientation,
+    preservesInterfaces: targets.length === groups.length, moved: false };
+  updateHistoryButtons();
+  $('cleanup').disabled = true;
+  hoverGroup(null);
+  event.currentTarget.setPointerCapture(event.pointerId);
+  event.preventDefault(); event.stopPropagation();
+}
+function dragGesture(event) {
+  if (!gesture) return;
+  const g = gesture, dx = event.clientX - g.x, dy = event.clientY - g.y;
+  if (Math.abs(dx) + Math.abs(dy) < 1 && !g.moved) return;
+  const firstMove = !g.moved;
+  g.moved = true;
+  const right = new Vector3(1, 0, 0).applyQuaternion(g.orientation);
+  const up = new Vector3(0, 1, 0).applyQuaternion(g.orientation);
+  if (g.kind === 'move') {
+    const scale = stage.viewerControls.getCanvasScaleFactor();
+    const delta = right.multiplyScalar(dx * scale).add(up.multiplyScalar(-dy * scale));
+    for (const entry of g.before) {
+      applyTransform(entry.group, {
+        position: new Vector3(...entry.state.position).add(delta).toArray(),
+        rotation: entry.state.rotation
+      });
+    }
+  } else {
+    const turn = new Quaternion().setFromAxisAngle(up, dx * 0.008)
+      .multiply(new Quaternion().setFromAxisAngle(right, dy * 0.008));
+    for (const entry of g.before) {
+      const center = entry.worldCenter.clone().sub(g.pivot).applyQuaternion(turn).add(g.pivot);
+      const position = center.sub(entry.localCenter);
+      const rotation = turn.clone().multiply(new Quaternion(...entry.state.rotation));
+      applyTransform(entry.group, { position: position.toArray(), rotation: rotation.toArray() });
+    }
+  }
+  positionHandle();
+  updateOverlayPositions();
+  if (!g.preservesInterfaces) {
+    scheduleAnalysis(16, true);
+    if (firstMove) renderInterfaces(displayedPairs);
+  }
+  event.preventDefault(); event.stopPropagation();
+}
+function endGesture(event) {
+  if (!gesture) return;
+  const g = gesture;
+  gesture = null;
+  if (g.moved) {
+    record(
+      g.before.map(entry => ({ group: entry.group, state: entry.state })),
+      g.before.map(entry => ({ group: entry.group, state: transform(entry.group) })),
+      g.preservesInterfaces
+    );
+    if (!g.preservesInterfaces) scheduleAnalysis();
+  }
+  if (!g.moved || g.preservesInterfaces) renderInterfaces(displayedPairs);
+  updateHistoryButtons();
+  event.preventDefault(); event.stopPropagation();
+}
+$('move-handle').addEventListener('pointerdown', event => startGesture(event, 'move'));
+$('rotate-handle').addEventListener('pointerdown', event => startGesture(event, 'rotate'));
+window.addEventListener('pointermove', dragGesture, true);
+window.addEventListener('pointerup', endGesture, true);
+window.addEventListener('pointercancel', endGesture, true);
+
+$('files').addEventListener('change', event => {
+  const files = [...event.target.files];
+  event.target.value = '';
+  for (const file of files) queueLoad(async () => {
+    const match = file.name.match(/\.([^.]+)$/);
+    const ext = match?.[1].toLowerCase();
+    const format = ext === 'cif' || ext === 'mmcif' ? 'cif' :
+      ext === 'sdf' || ext === 'sd' || ext === 'mol' ? 'sdf' : 'pdb';
+    await addStructure(await file.text(), file.name.replace(/\.[^.]+$/, ''), format);
+  });
+});
+$('fetch').addEventListener('click', () => {
+  const id = $('pdb-id').value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4}$/.test(id)) { status('Enter a four-character PDB ID.'); return; }
+  queueLoad(async () => {
+    let response = await fetch('https://files.rcsb.org/download/' + id + '.pdb');
+    let format = 'pdb';
+    if (!response.ok) {
+      response = await fetch('https://files.rcsb.org/download/' + id + '.cif');
+      format = 'cif';
+    }
+    if (!response.ok) throw new Error('PDB ' + id + ' is unavailable.');
+    await addStructure(await response.text(), id, format);
+  });
+});
+$('pdb-id').addEventListener('keydown', event => { if (event.key === 'Enter') $('fetch').click(); });
+$('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+$('cleanup').addEventListener('click', () => {
+  if (cleanupPending || loadCount || groups.length < 2) return;
+  cleanupPending = true;
+  $('cleanup').disabled = true;
+  $('cleanup').textContent = 'Cleaning…';
+  if (analysisTimer) clearTimeout(analysisTimer);
+  analysisTimer = null;
+  scorePending.fast = scorePending.full = null;
+  analysis.postMessage({ type: 'cleanup', revision: ++analysisRevision,
+    transforms: groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray(),
+      position: group.component.position.toArray(), rotation: group.component.quaternion.toArray(),
+      localCenter: group.component.getCenterUntransformed().toArray(), worldCenter: group.component.getCenter().toArray() })) });
+});
+window.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+  if (event.target instanceof HTMLInputElement) return;
+  event.preventDefault();
+  if (event.shiftKey) redo(); else undo();
+});
+$('export').addEventListener('click', () => {
+  if (loadCount) return;
+  if (!groups.length) { status('Load a structure first.'); return; }
+  const lines = [];
+  const chains = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let serial = 1, chainIndex = 0;
+  for (const group of groups) {
+    const chain = chains[chainIndex++ % chains.length];
+    for (const atom of group.atoms) {
+      const point = world(group, atom);
+      const xyz = [point.x, point.y, point.z].map(value => value.toFixed(3).padStart(8)).join('');
+      lines.push(atom.line.slice(0, 6) + String(serial++ % 100000).padStart(5) +
+        atom.line.slice(11, 21) + chain + atom.line.slice(22, 30) + xyz + atom.line.slice(54));
+    }
+    lines.push('TER');
+  }
+  lines.push('END');
+  const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'chemical/x-pdb' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'evdock-complex.pdb';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});

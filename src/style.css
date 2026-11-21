@@ -1,0 +1,72 @@
+* { box-sizing: border-box; }
+html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; font: 13px/1.4 Arial, Helvetica, sans-serif; color: #263541; background: white; }
+.shell { display: flex; width: 100%; height: 100vh; }
+aside { width: 270px; flex: none; overflow: auto; background: #f7f9fb; border-right: 1px solid #d8e1e8; }
+h1 { margin: 0; padding: 18px 16px 14px; font-size: 20px; color: #16344b; }
+section { padding: 14px 16px; border-top: 1px solid #e3e9ed; }
+h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #60798b; }
+button, .upload { border: 1px solid #b9cbd8; color: #25445c; background: white; border-radius: 5px; padding: 7px 10px; font: inherit; cursor: pointer; }
+button:hover, .upload:hover { background: #eaf4fa; }
+button:disabled { opacity: .4; cursor: default; }
+button:disabled:hover { background: white; }
+.load-row { display: flex; gap: 6px; }
+.load-row input { min-width: 0; flex: 1; height: 32px; padding: 4px 8px; border: 1px solid #b9cbd8; border-radius: 5px; font: inherit; }
+.upload { display: block; margin: 7px 0 0; text-align: center; }
+#status { color: #a54333; font-size: 11px; }
+#status:not(:empty) { margin-top: 8px; }
+#groups { margin-top: 10px; }
+.group { display: flex; align-items: center; gap: 7px; padding: 5px 6px; margin: 3px -6px; border-radius: 5px; }
+.group.selected { background: #fff0dc; box-shadow: inset 3px 0 #e38829; }
+.group.hovered { background: #e5f6fa; box-shadow: inset 3px 0 #43b5cc; }
+.group.selected.hovered { background: #ffe7ba; box-shadow: inset 3px 0 #ffbd4a; }
+.group input { margin: 0; accent-color: #d77818; }
+.group-label { flex: 1; min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; border: 0; background: none; }
+.group-label:hover { background: none; color: #11649c; }
+.group-delete { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
+.group-delete svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.group-delete:hover, .group-delete:focus-visible { background: #fde9e6; color: #b74337; outline: none; }
+.badge { width: 16px; height: 16px; flex: none; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
+.badge.ligand { background: #ae7b41; }
+.actions { display: grid; gap: 7px; }
+.actions > div { display: flex; gap: 7px; }
+.actions button { flex: 1; min-width: 0; }
+.interface { display: grid; gap: 3px; padding: 7px 0; border-bottom: 1px solid #e3e9ed; font-size: 11px; }
+.interface strong { color: #28455a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.interface span { color: #536d7e; }
+.legend { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 9px; color: #607586; font-size: 10px; }
+.legend span::before { content: ''; display: inline-block; width: 13px; height: 2px; margin: 0 5px 3px 0; border-radius: 1px; background: #78909c; }
+.legend .hydrophobic::before { background: #df9e40; }
+.legend .hbond::before { background: #32a8cf; }
+.legend .salt::before { background: #a76cc5; }
+.legend .pi-stack::before { background: #508cda; }
+.legend .cation-pi::before { background: #b36dbb; }
+.legend .polar::before { background: #66b5a4; }
+.legend .metal::before { background: #6a83a8; }
+.legend .clash::before { content: '×'; width: 11px; height: 13px; margin: 0 5px 0 0; background: none; color: #e52b67; font-size: 16px; font-weight: 700; line-height: 11px; text-align: center; }
+.distance-toggle { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: #536d7e; cursor: pointer; }
+.distance-toggle input { margin: 0; accent-color: #527d9d; }
+#cleanup { width: 100%; margin-top: 10px; }
+main { position: relative; min-width: 0; flex: 1; background: white; }
+#viewport { position: absolute; inset: 0; cursor: grab; }
+#clash-markers { position: absolute; inset: 0; pointer-events: none; }
+.clash-marker { position: absolute; transform: translate(-50%, -50%); color: #e52b67; font: 700 20px/1 Arial, Helvetica, sans-serif; text-shadow: 0 0 2px white, 0 0 4px white; }
+.clash-marker[hidden] { display: none; }
+.clash-distance { position: absolute; left: 13px; top: 1px; padding: 1px 3px; border-radius: 2px; background: #fffffff0; color: #e52b67; font: 10px/1.2 Arial, Helvetica, sans-serif; white-space: nowrap; text-shadow: none; }
+.clash-distance[hidden] { display: none; }
+#distance-labels { position: absolute; inset: 0; pointer-events: none; }
+.distance-label { position: absolute; transform: translate(-50%, -50%); padding: 1px 3px; border-radius: 2px; background: #fffffff0; font-size: 10px; line-height: 1.2; white-space: nowrap; }
+.distance-label[hidden] { display: none; }
+#gizmo { position: absolute; width: 68px; height: 68px; transform: translate(-50%, -50%); pointer-events: none; }
+#gizmo[hidden] { display: none; }
+#gizmo button { position: absolute; cursor: grab; pointer-events: auto; touch-action: none; transition: background-color .12s ease, border-color .12s ease, box-shadow .12s ease, color .12s ease; }
+#gizmo button:active { cursor: grabbing; }
+#rotate-handle { inset: 0; width: 68px; height: 68px; border: 0; background: none; padding: 0; }
+#rotate-handle svg { display: block; width: 68px; height: 68px; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; transition: filter .12s ease; }
+#rotate-handle .ring-back { stroke: #fff; stroke-width: 7; }
+#rotate-handle .ring-front { stroke: #d87918; stroke-width: 3.5; }
+#rotate-handle:hover svg, #rotate-handle:focus-visible svg { filter: drop-shadow(0 0 5px #ffad45) drop-shadow(0 0 11px #ffad45); }
+#rotate-handle:hover .ring-front, #rotate-handle:focus-visible .ring-front { stroke: #ffae27; }
+#rotate-handle:focus-visible { outline: none; }
+#move-handle { left: 18px; top: 18px; width: 32px; height: 32px; border: 2px solid #fff; border-radius: 50%; background: #e38829; color: white; font-size: 24px; line-height: 24px; padding: 0; box-shadow: 0 1px 6px #0005; }
+#move-handle:hover, #move-handle:focus-visible { background: #ffc02f; border-color: #fff; color: #683000; box-shadow: 0 0 0 6px #ffc55e88, 0 0 24px 9px #ffae42cc; outline: none; }
+@media (max-width: 640px) { aside { width: 220px; } }
