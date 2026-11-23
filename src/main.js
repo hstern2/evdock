@@ -9,13 +9,14 @@ document.getElementById('app').innerHTML = [
   '<div class="load-row"><input id="pdb-id" aria-label="PDB ID to fetch" placeholder="PDB ID · e.g. 1HSG" maxlength="4"><button id="fetch">Fetch</button></div>',
   '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div>',
+  '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
+  '<section id="ligand-section" hidden><h2>Ligand contacts</h2><div id="ligand-contacts"></div></section>',
+  '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
-  '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label>',
-  '<button id="cleanup" disabled>Cleanup clashes</button></section>',
-  '<section class="actions"><div><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div>',
-  '<div><button id="fit" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div></section>',
-  '</aside><main><div id="viewport"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="gizmo" hidden>',
+  '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
+  '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
+  '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div></section>',
+  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="gizmo" hidden>',
   '<button id="rotate-handle" title="Rotate selected groups" aria-label="Rotate selected groups"><svg viewBox="0 0 68 68" aria-hidden="true"><g class="ring-back"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/></g><g class="ring-front"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/><path d="M57 28 L63 34 L57 40 M28 10 L34 4 L40 10"/></g></svg></button>',
   '<button id="move-handle" title="Move selected groups" aria-label="Move selected groups">✥</button>',
   '</div></main></div>'
@@ -23,6 +24,7 @@ document.getElementById('app').innerHTML = [
 
 const $ = id => document.getElementById(id);
 const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1, tooltip: false });
+stage.keyControls.clear();
 stage.setParameters({ cameraType: 'perspective', clipNear: 0, clipDist: 0.1 });
 stage.viewer.renderer.setClearColor(0xffffff, 1);
 stage.mouseControls.remove('clickPick-*');
@@ -85,7 +87,10 @@ let analysisTimer = null;
 const scoreInFlight = { fast: false, full: false };
 const scorePending = { fast: null, full: null };
 let groupId = 0;
-let cleanupPending = false;
+let optimizationPending = false;
+let ligandOptimization = null;
+let optimizingPairKey = null;
+let optimizationNotice = null;
 let displayedPairs = [];
 let displayedTransforms = [];
 let overlayLines = [];
@@ -337,6 +342,88 @@ function applyTransform(group, state) {
   group.component.quaternion.fromArray(state.rotation);
   group.component.updateMatrix();
 }
+function atomSnapshot(group) {
+  return { center: [...group.center], atoms: group.atoms.map(atom => [atom.x, atom.y, atom.z]), transform: transform(group) };
+}
+function ligandWorldSnapshot(positions) {
+  const center = [0, 0, 0];
+  for (const point of positions) for (let axis = 0; axis < 3; axis++) center[axis] += point[axis] / positions.length;
+  return { center, atoms: positions, transform: { position: center, rotation: [0, 0, 0, 1] } };
+}
+function syncAtomWorkers(group) {
+  const positions = group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D')
+    .map(atom => [atom.x - group.center[0], atom.y - group.center[1], atom.z - group.center[2]]);
+  const message = { type: 'updateAtoms', id: group.id, positions };
+  analysis.postMessage(message);
+  liveAnalysis.postMessage(message);
+}
+function applyAtomSnapshot(group, snapshot) {
+  group.center = [...snapshot.center];
+  const store = group.component.structure.atomStore;
+  group.atoms.forEach((atom, i) => {
+    [atom.x, atom.y, atom.z] = snapshot.atoms[i];
+    store.x[i] = atom.x - group.center[0];
+    store.y[i] = atom.y - group.center[1];
+    store.z[i] = atom.z - group.center[2];
+  });
+  group.component.structure.refreshPosition();
+  group.component.updateRepresentations({ position: true });
+  applyTransform(group, snapshot.transform);
+  syncAtomWorkers(group);
+  stage.viewer.requestRender();
+}
+function ligandInput(group) {
+  const store = group.component.structure.atomStore;
+  if (store.count !== group.atoms.length || group.atoms.some((atom, i) =>
+    Math.abs(store.x[i] - atom.x + group.center[0]) > 0.03 ||
+    Math.abs(store.y[i] - atom.y + group.center[1]) > 0.03 ||
+    Math.abs(store.z[i] - atom.z + group.center[2]) > 0.03)) return null;
+  const bondStore = group.component.structure.bondStore;
+  const bonds = Array.from({ length: bondStore.count }, (_, i) => [bondStore.atomIndex1[i], bondStore.atomIndex2[i]]);
+  if (!bonds.length) return null;
+  return { atoms: group.atoms.map(atom => {
+    const point = world(group, atom);
+    return { x: point.x, y: point.y, z: point.z, element: atom.element };
+  }), bonds };
+}
+function nextLigandOptimization() {
+  if (!ligandOptimization) return;
+  while (ligandOptimization.targets.length) {
+    const { group, targetId } = ligandOptimization.targets.shift();
+    const input = ligandInput(group);
+    if (!input) { ligandOptimization.unavailable++; continue; }
+    analysis.postMessage({ type: 'optimizeLigand', revision: ligandOptimization.revision, id: group.id, targetId,
+      ...input, transforms: groups.map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
+    return;
+  }
+  const { changes, unavailable } = ligandOptimization;
+  ligandOptimization = null;
+  if (changes.length) recordAction({ type: 'atoms', changes });
+  finishOptimization(changes.length > 0, unavailable);
+}
+function finishOptimization(changed, unavailable = 0) {
+  const pairKey = optimizingPairKey;
+  optimizingPairKey = null;
+  optimizationPending = false;
+  if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
+  if (changed) {
+    displayedPairs = [];
+    renderInterfaces(displayedPairs);
+    scoreBoth();
+  } else {
+    if (unavailable) status('Ligand geometry unavailable; provide a bonded SDF.');
+    renderedRevision = analysisRevision;
+    optimizationNotice = pairKey;
+    renderInterfaces(displayedPairs);
+    setTimeout(() => {
+      if (optimizationNotice === pairKey) {
+        optimizationNotice = null;
+        renderInterfaces(displayedPairs);
+      }
+    }, 1800);
+  }
+  updateHistoryButtons();
+}
 function scheduleAnalysis(delay = 0, fast = false) {
   ++analysisRevision;
   scorePending[fast ? 'full' : 'fast'] = null;
@@ -411,14 +498,17 @@ function chooseClashSites(pairs) {
 }
 function renderInterfaces(pairs) {
   const section = $('interface-section');
+  const ligandSection = $('ligand-section');
   const groupById = new Map(groups.map(group => [group.id, group]));
   const activePairs = pairs.filter(pair => groupById.has(pair.a) && groupById.has(pair.b));
   const visiblePairs = activePairs.filter(pair => pair.contacts > 0 || pair.clashes > 0);
-  section.hidden = groups.length < 2;
-  $('cleanup').disabled = cleanupPending || !!gesture || renderedRevision !== analysisRevision ||
-    !visiblePairs.some(pair => pair.clashes > 0);
-  const container = $('interfaces');
-  container.replaceChildren();
+  const proteinPairs = visiblePairs.filter(pair => groupById.get(pair.a).type === 'protein' && groupById.get(pair.b).type === 'protein');
+  const ligandPairs = visiblePairs.filter(pair => !proteinPairs.includes(pair));
+  section.hidden = !proteinPairs.length;
+  ligandSection.hidden = !ligandPairs.length;
+  $('contact-controls').hidden = !visiblePairs.length;
+  $('interfaces').replaceChildren();
+  $('ligand-contacts').replaceChildren();
   for (const pair of visiblePairs) {
     const a = groupById.get(pair.a);
     const b = groupById.get(pair.b);
@@ -431,7 +521,18 @@ function renderInterfaces(pairs) {
     const values = document.createElement('span');
     values.textContent = `${pair.contacts} contact${pair.contacts === 1 ? '' : 's'} · ${pair.clashes} clash${pair.clashes === 1 ? '' : 'es'}`;
     values.title = 'Approximate heavy-atom overlaps greater than 0.6 Å';
-    card.append(title, values);
+    const header = document.createElement('div');
+    header.className = 'interface-head';
+    const button = document.createElement('button');
+    button.className = 'pair-optimize';
+    const pairKey = `${pair.a}|${pair.b}`;
+    button.textContent = optimizationPending && optimizingPairKey === pairKey ? 'Optimizing…' :
+      optimizationNotice === pairKey ? 'No improvement' : 'Optimize';
+    button.title = a.type === 'protein' && b.type === 'protein' ? 'Refine this protein pair locally' : 'Refine this ligand locally';
+    button.disabled = optimizationPending || !!gesture || loadCount > 0 || renderedRevision !== analysisRevision;
+    button.addEventListener('click', () => startPairOptimization(pair, a, b));
+    header.append(title, button);
+    card.append(header, values);
     if (a.type === 'protein' && b.type === 'protein') {
       const pending = pair.bsa === null || gesture && !gesture.preservesInterfaces;
       const estimate = document.createElement('span');
@@ -448,7 +549,7 @@ function renderInterfaces(pairs) {
       area.title = 'Approximate solvent-accessible surface area buried at this interface';
       card.append(area);
     }
-    container.append(card);
+    $(a.type === 'protein' && b.type === 'protein' ? 'interfaces' : 'ligand-contacts').append(card);
   }
   const lines = chooseContactLines(activePairs);
   const inverseById = new Map(displayedTransforms.map(item => [item.id, new Matrix4().fromArray(item.matrix).invert()]));
@@ -541,28 +642,38 @@ function handleAnalysisMessage(event) {
     displayedTransforms = data.transforms;
     renderInterfaces(displayedPairs);
   }
-  if (data.type === 'cleanup') {
-    cleanupPending = false;
-    $('cleanup').textContent = 'Cleanup clashes';
-    if (gesture || data.revision !== analysisRevision) return;
-    if (!data.transforms?.length) {
-      renderInterfaces(displayedPairs);
-      $('cleanup').textContent = 'No improvement';
-      setTimeout(() => { if (!cleanupPending) $('cleanup').textContent = 'Cleanup clashes'; }, 1800);
-      return;
+  if (data.type === 'optimizeLigand') {
+    if (!ligandOptimization || data.revision !== ligandOptimization.revision) return;
+    const group = groups.find(item => item.id === data.id);
+    if (group && data.result?.positions?.length === group.atoms.length &&
+        data.result.positions.every(point => point.length === 3 && point.every(Number.isFinite))) {
+      const before = atomSnapshot(group);
+      applyAtomSnapshot(group, ligandWorldSnapshot(data.result.positions));
+      ligandOptimization.changes.push({ group, before, after: atomSnapshot(group) });
+      positionHandle();
     }
+    nextLigandOptimization();
+  }
+  if (data.type === 'optimizePpi') {
+    if (!optimizationPending || gesture || data.revision !== analysisRevision) return;
     const before = [], after = [];
-    for (const result of data.transforms) {
+    for (const result of data.transforms || []) {
       const group = groups.find(item => item.id === result.id);
       if (!group) continue;
       before.push({ group, state: transform(group) });
       applyTransform(group, result.state);
+      // NGL's structure pivot offsets the matrix translation after rotation.
+      const actual = group.component.matrix.elements;
+      for (let axis = 0; axis < 3; axis++)
+        group.component.position.setComponent(axis,
+          group.component.position.getComponent(axis) + result.state.position[axis] - actual[12 + axis]);
+      group.component.updateMatrix();
       after.push({ group, state: transform(group) });
     }
     positionHandle();
     updateOverlayPositions();
     if (before.length) record(before, after);
-    scoreBoth();
+    finishOptimization(before.length > 0);
   }
 }
 analysis.onmessage = handleAnalysisMessage;
@@ -570,8 +681,12 @@ liveAnalysis.onmessage = handleAnalysisMessage;
 function analysisError() {
   scoreInFlight.fast = scoreInFlight.full = false;
   scorePending.fast = scorePending.full = null;
-  cleanupPending = false;
-  $('cleanup').textContent = 'Cleanup clashes';
+  optimizationPending = false;
+  ligandOptimization = null;
+  optimizingPairKey = null;
+  if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
+  renderInterfaces(displayedPairs);
+  updateHistoryButtons();
   status('Interface analysis stopped. Reload the page.');
 }
 analysis.onerror = analysisError;
@@ -633,9 +748,9 @@ function renderGroups() {
     remove.title = 'Delete ' + group.name;
     remove.setAttribute('aria-label', 'Delete ' + group.name);
     remove.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M7 5V3h6v2M6 7l1 10h6l1-10M9 9v5M11 9v5"/></svg>';
-    remove.disabled = loadCount > 0 || !!gesture;
+    remove.disabled = loadCount > 0 || !!gesture || optimizationPending;
     remove.addEventListener('click', () => {
-      if (loadCount || gesture) return;
+      if (loadCount || gesture || optimizationPending) return;
       const state = removeGroup(group);
       if (state) recordAction({ type: 'delete', group, ...state });
     });
@@ -827,10 +942,10 @@ function record(before, after, preservesInterfaces = false) {
   recordAction({ type: 'transform', before, after, preservesInterfaces });
 }
 function updateHistoryButtons() {
-  $('undo').disabled = loadCount > 0 || !!gesture || historyIndex === 0;
-  $('redo').disabled = loadCount > 0 || !!gesture || historyIndex === history.length;
-  $('fit').disabled = $('export').disabled = loadCount > 0 || !!gesture || groups.length === 0;
-  document.querySelectorAll('.group-delete').forEach(button => { button.disabled = loadCount > 0 || !!gesture; });
+  $('undo').disabled = loadCount > 0 || !!gesture || optimizationPending || historyIndex === 0;
+  $('redo').disabled = loadCount > 0 || !!gesture || optimizationPending || historyIndex === history.length;
+  $('fit').disabled = $('export').disabled = loadCount > 0 || !!gesture || optimizationPending || groups.length === 0;
+  document.querySelectorAll('.group-delete').forEach(button => { button.disabled = loadCount > 0 || !!gesture || optimizationPending; });
 }
 function removeGroup(group) {
   const index = groups.indexOf(group);
@@ -864,21 +979,32 @@ function restore(entries, preservesInterfaces = false) {
   if (!preservesInterfaces || entries.length !== groups.length || entries.some(entry => !groups.includes(entry.group)))
     scheduleAnalysis();
 }
+function restoreAtoms(changes, side) {
+  for (const entry of changes) applyAtomSnapshot(entry.group, entry[side]);
+  positionHandle();
+  displayedPairs = [];
+  renderInterfaces(displayedPairs);
+  scoreBoth();
+}
 function undo() {
-  if (!historyIndex || loadCount || gesture) return;
+  if (!historyIndex || loadCount || gesture || optimizationPending) return;
   const action = history[--historyIndex];
-  if (action.type === 'delete') restoreGroup(action); else restore(action.before, action.preservesInterfaces);
+  if (action.type === 'delete') restoreGroup(action);
+  else if (action.type === 'atoms') restoreAtoms(action.changes, 'before');
+  else restore(action.before, action.preservesInterfaces);
   updateHistoryButtons();
 }
 function redo() {
-  if (historyIndex === history.length || loadCount || gesture) return;
+  if (historyIndex === history.length || loadCount || gesture || optimizationPending) return;
   const action = history[historyIndex++];
-  if (action.type === 'delete') Object.assign(action, removeGroup(action.group)); else restore(action.after, action.preservesInterfaces);
+  if (action.type === 'delete') Object.assign(action, removeGroup(action.group));
+  else if (action.type === 'atoms') restoreAtoms(action.changes, 'after');
+  else restore(action.after, action.preservesInterfaces);
   updateHistoryButtons();
 }
 
 function startGesture(event, kind) {
-  if (event.button !== 0 || loadCount) return;
+  if (event.button !== 0 || loadCount || optimizationPending) return;
   const targets = activeGroups();
   if (!targets.length) return;
   const pivot = selectionCentroid();
@@ -892,7 +1018,7 @@ function startGesture(event, kind) {
   gesture = { kind, before, pivot, x: event.clientX, y: event.clientY, orientation,
     preservesInterfaces: targets.length === groups.length, moved: false };
   updateHistoryButtons();
-  $('cleanup').disabled = true;
+  document.querySelectorAll('.pair-optimize').forEach(button => { button.disabled = true; });
   hoverGroup(null);
   event.currentTarget.setPointerCapture(event.pointerId);
   event.preventDefault(); event.stopPropagation();
@@ -983,24 +1109,68 @@ $('pdb-id').addEventListener('keydown', event => { if (event.key === 'Enter') $(
 $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
-$('cleanup').addEventListener('click', () => {
-  if (cleanupPending || loadCount || groups.length < 2) return;
-  cleanupPending = true;
-  $('cleanup').disabled = true;
-  $('cleanup').textContent = 'Cleaning…';
+function followerLigands(protein) {
+  return groups.filter(group => group.type === 'ligand' && (() => {
+    let owner = null, mostContacts = 0;
+    for (const pair of displayedPairs) {
+      if (pair.clashes || pair.contacts < 3) continue;
+      const partnerId = pair.a === group.id ? pair.b : pair.b === group.id ? pair.a : null;
+      const partner = groups.find(item => item.id === partnerId);
+      if (partner?.type === 'protein' && pair.contacts > mostContacts) {
+        owner = partner;
+        mostContacts = pair.contacts;
+      }
+    }
+    return owner === protein;
+  })()).map(group => group.id);
+}
+function startPairOptimization(pair, a, b) {
+  if (optimizationPending || loadCount || gesture || renderedRevision !== analysisRevision ||
+      !groups.includes(a) || !groups.includes(b)) return;
+  optimizationPending = true;
+  optimizingPairKey = `${pair.a}|${pair.b}`;
+  optimizationNotice = null;
+  status('');
+  $('fetch').disabled = $('files').disabled = true;
+  updateHistoryButtons();
   if (analysisTimer) clearTimeout(analysisTimer);
   analysisTimer = null;
   scorePending.fast = scorePending.full = null;
-  analysis.postMessage({ type: 'cleanup', revision: ++analysisRevision,
+  const revision = ++analysisRevision;
+  renderInterfaces(displayedPairs);
+  if (a.type !== 'protein' || b.type !== 'protein') {
+    const ligand = a.type === 'ligand' ? a : b;
+    const partner = ligand === a ? b : a;
+    ligandOptimization = { revision, targets: [{ group: ligand, targetId: partner.id }], changes: [], unavailable: 0 };
+    nextLigandOptimization();
+    return;
+  }
+  analysis.postMessage({ type: 'optimizePpi', revision, a: a.id, b: b.id, followers: followerLigands(b),
     transforms: groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray(),
-      position: group.component.position.toArray(), rotation: group.component.quaternion.toArray(),
-      localCenter: group.component.getCenterUntransformed().toArray(), worldCenter: group.component.getCenter().toArray() })) });
-});
+      rotation: group.component.quaternion.toArray() })) });
+}
 window.addEventListener('keydown', event => {
-  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
-  if (event.target instanceof HTMLInputElement) return;
-  event.preventDefault();
-  if (event.shiftKey) redo(); else undo();
+  if (event.altKey || event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+  const key = event.key.toLowerCase();
+  const modifier = event.ctrlKey || event.metaKey;
+  const viewerFocused = $('viewport').contains(document.activeElement);
+  if (modifier && key === 'z') {
+    event.preventDefault();
+    if (event.shiftKey) redo(); else undo();
+  } else if (modifier && key === 'y' && !event.shiftKey) {
+    event.preventDefault();
+    redo();
+  } else if (viewerFocused && key === 'home' && !event.shiftKey) {
+    event.preventDefault();
+    if (!loadCount) fitView();
+  } else if (viewerFocused && modifier && key === 'a' && !event.shiftKey && !loadCount && !gesture) {
+    event.preventDefault();
+    for (const group of groups) {
+      selected.add(group);
+      colorGroup(group);
+    }
+    renderGroups();
+  }
 });
 $('export').addEventListener('click', () => {
   if (loadCount) return;

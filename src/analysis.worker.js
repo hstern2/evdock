@@ -1,4 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { optimizeLigand } from './ligand-optimize.js';
+import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
 const frameCache = new Map();
@@ -323,245 +325,6 @@ function score(message) {
   self.postMessage({ type: 'score', revision: message.revision, fast: message.fast, transforms: message.transforms, pairs });
 }
 
-function cleanup(message) {
-  const bodies = message.transforms.map(item => {
-    const group = groups.get(item.id);
-    if (!group) return null;
-    const points = worldPoints(group, item.matrix);
-    const center = points.reduce((sum, p) => sum.add(new Vector3(p.x, p.y, p.z)), new Vector3())
-      .divideScalar(points.length || 1);
-    return { item, group, points, center, grid: grid(points) };
-  }).filter(Boolean);
-  if (bodies.length < 2) {
-    self.postMessage({ type: 'cleanup', revision: message.revision, transforms: [] });
-    return;
-  }
-
-  const root = bodies.map((_, i) => i);
-  const members = bodies.map((_, i) => [i]);
-  for (let li = 0; li < bodies.length; li++) {
-    if (bodies[li].group.type === 'protein') continue;
-    let owner = -1, mostContacts = 0;
-    for (let pi = 0; pi < bodies.length; pi++) {
-      if (bodies[pi].group.type !== 'protein') continue;
-      const residues = new Set(), nearbyAtoms = [];
-      let clashes = 0;
-      for (const p of bodies[li].points) for (const index of neighbors(bodies[pi].grid, p, 1, nearbyAtoms)) {
-        const q = bodies[pi].points[index], d2 = distance2(p, q);
-        if (d2 > 5.5 ** 2) continue;
-        if (d2 < (p.r + q.r - 0.6) ** 2 && !metalContact(p, q, d2)) clashes++;
-        else residues.add(q.residue);
-      }
-      if (!clashes && residues.size > mostContacts) { owner = pi; mostContacts = residues.size; }
-    }
-    if (owner >= 0 && mostContacts >= 3) {
-      root[li] = owner;
-      members[owner].push(li);
-      members[li] = [];
-    }
-  }
-
-  const shifts = bodies.map(() => new Vector3());
-  const nearby = [], probe = { x: 0, y: 0, z: 0 };
-  function assess(positions, gradients = false, onlyPair = null) {
-    const forces = gradients ? bodies.map(() => new Vector3()) : null;
-    let clashes = 0, energy = 0;
-    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
-      if (onlyPair && (i !== onlyPair[0] || j !== onlyPair[1])) continue;
-      const a = bodies[i], b = bodies[j];
-      const ox = positions[i].x - positions[j].x;
-      const oy = positions[i].y - positions[j].y;
-      const oz = positions[i].z - positions[j].z;
-      for (const p of a.points) {
-        probe.x = p.x + ox; probe.y = p.y + oy; probe.z = p.z + oz;
-        for (const index of neighbors(b.grid, probe, 1, nearby)) {
-          const q = b.points[index];
-          const dx = q.x - p.x - ox, dy = q.y - p.y - oy, dz = q.z - p.z - oz;
-          const d2 = dx * dx + dy * dy + dz * dz;
-          const limit = p.r + q.r - 0.6;
-          const target = limit + 0.01;
-          if (d2 >= target * target || metalContact(p, q, d2)) continue;
-          if (d2 < limit * limit) clashes++;
-          const distance = Math.sqrt(d2);
-          const overlap = target - distance;
-          energy += overlap * overlap;
-          if (!forces) continue;
-          let ux = dx, uy = dy, uz = dz;
-          if (distance > 1e-6) {
-            ux /= distance; uy /= distance; uz /= distance;
-          } else {
-            ux = b.center.x + positions[j].x - a.center.x - positions[i].x;
-            uy = b.center.y + positions[j].y - a.center.y - positions[i].y;
-            uz = b.center.z + positions[j].z - a.center.z - positions[i].z;
-            let length = Math.hypot(ux, uy, uz);
-            if (length < 1e-6) { ux = 1; uy = 0; uz = 0; length = 1; }
-            ux /= length; uy /= length; uz /= length;
-          }
-          forces[i].x -= ux * overlap; forces[i].y -= uy * overlap; forces[i].z -= uz * overlap;
-          forces[j].x += ux * overlap; forces[j].y += uy * overlap; forces[j].z += uz * overlap;
-        }
-      }
-    }
-    return { clashes, energy, forces };
-  }
-
-  let current = assess(shifts, true);
-  const initialClashes = current.clashes;
-  let best = shifts.map(shift => shift.clone()), bestClashes = initialClashes, bestEnergy = current.energy;
-  const iterations = initialClashes > 500 ? 0 : initialClashes > 100 ? 32 : 64;
-  for (let iteration = 0; iteration < iterations && current.clashes; iteration++) {
-    const strength = Math.max(...current.forces.map(force => force.length()));
-    if (strength < 1e-8) break;
-    let step = Math.min(0.5, 0.45 / strength);
-    let next, candidate;
-    for (let attempt = 0; attempt < 9; attempt++, step *= 0.5) {
-      candidate = shifts.map((shift, i) => shift.clone().addScaledVector(current.forces[i], step));
-      const drift = candidate.reduce((sum, shift) => sum.add(shift), new Vector3()).divideScalar(candidate.length);
-      candidate.forEach(shift => shift.sub(drift));
-      next = assess(candidate, true);
-      if (next.energy < current.energy - 1e-9) break;
-      next = null;
-    }
-    if (!next) break;
-    candidate.forEach((shift, i) => shifts[i].copy(shift));
-    current = next;
-    if (current.clashes < bestClashes || current.clashes === bestClashes && current.energy < bestEnergy) {
-      best = shifts.map(shift => shift.clone());
-      bestClashes = current.clashes;
-      bestEnergy = current.energy;
-    }
-  }
-  function clearPair(seed, i, j, direction) {
-    if (direction.lengthSq() < 1e-8) return null;
-    direction.normalize();
-    const pair = [i, j];
-    const moveA = root[i] === root[j] ? [i] : members[root[i]];
-    const moveB = root[i] === root[j] ? [j] : members[root[j]];
-    function shifted(amount) {
-      const candidate = seed.map(shift => shift.clone());
-      for (const index of moveA) candidate[index].addScaledVector(direction, -amount / 2);
-      for (const index of moveB) candidate[index].addScaledVector(direction, amount / 2);
-      const drift = candidate.reduce((sum, shift) => sum.add(shift), new Vector3()).divideScalar(candidate.length);
-      candidate.forEach(shift => shift.sub(drift));
-      return candidate;
-    }
-    let lower = 0, upper = 0;
-    const near = [];
-    for (let amount = 1; amount <= 24; amount += amount >= 10 && amount < 20 ? 0.5 : 1) {
-      const trial = shifted(amount), result = assess(trial, false, pair);
-      if (amount <= 20 && result.clashes > 0 && result.clashes <= 60)
-        near.push({ candidate: trial, clashes: result.clashes, amount });
-      if (!result.clashes) { upper = amount; break; }
-      lower = amount;
-    }
-    if (!upper) for (let amount = 26; amount <= 64; amount += 2) {
-      if (!assess(shifted(amount), false, pair).clashes) { upper = amount; break; }
-      lower = amount;
-    }
-    if (!upper && !near.length) return null;
-    let refined = null;
-    if (near.length && Math.max(Math.abs(direction.x), Math.abs(direction.y), Math.abs(direction.z)) > 0.99) {
-      near.sort((a, b) => a.clashes - b.clashes || a.amount - b.amount);
-      near.length = Math.min(near.length, 4);
-      const axis = Math.abs(direction.x) < 0.8 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
-      const sideA = axis.addScaledVector(direction, -axis.dot(direction)).normalize();
-      const sideB = new Vector3().crossVectors(direction, sideA).normalize();
-      const almost = [];
-      for (const seed of near) for (const u of [-2, -1, 0, 1, 2]) for (const v of [-2, -1, 0, 1, 2]) {
-        if (!u && !v) continue;
-        const trial = seed.candidate.map(shift => shift.clone());
-        const lateral = sideA.clone().multiplyScalar(u).addScaledVector(sideB, v);
-        for (const index of moveA) trial[index].addScaledVector(lateral, -0.5);
-        for (const index of moveB) trial[index].addScaledVector(lateral, 0.5);
-        const test = assess(trial, false, pair);
-        if (test.clashes) {
-          if (test.clashes <= 3) almost.push({ candidate: trial, clashes: test.clashes });
-          continue;
-        }
-        const result = assess(trial);
-        const option = { candidate: trial, clashes: result.clashes, energy: result.energy,
-          displacement: trial.reduce((sum, shift) => sum + shift.lengthSq(), 0) };
-        if (!refined || option.clashes < refined.clashes ||
-            option.clashes === refined.clashes && option.displacement < refined.displacement) refined = option;
-      }
-      almost.sort((a, b) => a.clashes - b.clashes);
-      for (const seed of almost.slice(0, 8)) for (const u of [-0.5, 0, 0.5])
-        for (const v of [-0.5, 0, 0.5]) for (const w of [-0.25, 0, 0.25]) {
-          const lateral = sideA.clone().multiplyScalar(u).addScaledVector(sideB, v).addScaledVector(direction, w);
-          const trial = seed.candidate.map(shift => shift.clone());
-          for (const index of moveA) trial[index].addScaledVector(lateral, -0.5);
-          for (const index of moveB) trial[index].addScaledVector(lateral, 0.5);
-          if (assess(trial, false, pair).clashes) continue;
-          const result = assess(trial);
-          const option = { candidate: trial, clashes: result.clashes, energy: result.energy,
-            displacement: trial.reduce((sum, shift) => sum + shift.lengthSq(), 0) };
-          if (!refined || option.clashes < refined.clashes ||
-              option.clashes === refined.clashes && option.displacement < refined.displacement) refined = option;
-        }
-    }
-    if (!upper) return refined;
-    for (let step = 0; step < 9; step++) {
-      const middle = (lower + upper) / 2;
-      if (assess(shifted(middle), false, pair).clashes) lower = middle;
-      else upper = middle;
-    }
-    const candidate = shifted(upper + 0.02);
-    const result = assess(candidate);
-    const displacement = candidate.reduce((sum, shift) => sum + shift.lengthSq(), 0);
-    const straight = { candidate, clashes: result.clashes, energy: result.energy, displacement };
-    return refined && (refined.clashes < straight.clashes ||
-      refined.clashes === straight.clashes && refined.displacement < straight.displacement) ? refined : straight;
-  }
-  // A heavily interlocked pose can trap a local gradient. Search short rigid translations
-  // along the force, center-to-center, and world axes, then refine the first clearance.
-  for (let round = 0; round < 3 && bestClashes; round++) {
-    const forces = assess(best, true).forces;
-    let winner = null;
-    pairSearch: for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
-      const pair = [i, j];
-      if (!assess(best, false, pair).clashes) continue;
-      const center = bodies[j].center.clone().add(best[j]).sub(bodies[i].center).sub(best[i]);
-      const force = forces[j].clone().sub(forces[i]);
-      const directions = [force, center,
-        new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
-        new Vector3(0, 1, 0), new Vector3(0, -1, 0),
-        new Vector3(0, 0, 1), new Vector3(0, 0, -1)];
-      for (const direction of directions) {
-        const option = clearPair(best, i, j, direction);
-        if (!option || option.clashes >= bestClashes) continue;
-        if (!winner || option.clashes < winner.clashes ||
-            option.clashes === winner.clashes && option.displacement < winner.displacement)
-          winner = option;
-      }
-      if (winner?.clashes === 0) break pairSearch;
-    }
-    if (!winner) break;
-    best = winner.candidate;
-    bestClashes = winner.clashes;
-    bestEnergy = winner.energy;
-  }
-  if (bestClashes >= initialClashes) {
-    self.postMessage({ type: 'cleanup', revision: message.revision, transforms: [] });
-    return;
-  }
-  if (bestClashes === 0) {
-    let lower = 0, upper = 1;
-    for (let i = 0; i < 16; i++) {
-      const middle = (lower + upper) / 2;
-      if (assess(best.map(shift => shift.clone().multiplyScalar(middle))).clashes === 0) upper = middle;
-      else lower = middle;
-    }
-    best = best.map(shift => shift.multiplyScalar(upper));
-  }
-  const transforms = bodies.flatMap((body, i) => best[i].lengthSq() > 1e-10 ? [{
-    id: body.item.id,
-    state: {
-      position: new Vector3(...body.item.position).add(best[i]).toArray(),
-      rotation: body.item.rotation
-    }
-  }] : []);
-  self.postMessage({ type: 'cleanup', revision: message.revision, transforms });
-}
 self.onmessage = event => {
   const message = event.data;
   if (message.type === 'add') {
@@ -573,5 +336,71 @@ self.onmessage = event => {
     groups.set(message.group.id, message.group);
   }
   if (message.type === 'score') score(message);
-  if (message.type === 'cleanup') cleanup(message);
+  if (message.type === 'updateAtoms') {
+    const group = groups.get(message.id);
+    if (group && group.atoms.length === message.positions.length) {
+      group.atoms.forEach((atom, i) => {
+        [atom.x, atom.y, atom.z] = message.positions[i];
+      });
+      group.rings = makeRings(group);
+      frameCache.delete(message.id);
+      pairCache.clear();
+    }
+  }
+  if (message.type === 'optimizeLigand') {
+    const environment = message.transforms.flatMap(item => {
+      const group = groups.get(item.id);
+      return group && item.id !== message.id ? worldPoints(group, item.matrix).map(atom => ({ ...atom, groupId: item.id })) : [];
+    });
+    const result = optimizeLigand(message.atoms, message.bonds, environment, message.targetId);
+    self.postMessage({ type: 'optimizeLigand', revision: message.revision, id: message.id, result });
+  }
+  if (message.type === 'optimizePpi') {
+    const byId = new Map(message.transforms.map(item => [item.id, item]));
+    const a = byId.get(message.a), b = byId.get(message.b);
+    const followerIds = new Set(message.followers || []);
+    const fixed = a && groups.get(a.id) ? worldPoints(groups.get(a.id), a.matrix) : [];
+    const moving = b && groups.get(b.id) ? worldPoints(groups.get(b.id), b.matrix) : [];
+    const followers = message.transforms.flatMap(item => followerIds.has(item.id) && groups.get(item.id) ?
+      worldPoints(groups.get(item.id), item.matrix) : []);
+    const obstacles = message.transforms.flatMap(item => item.id !== message.a && item.id !== message.b &&
+      !followerIds.has(item.id) && groups.get(item.id) ? worldPoints(groups.get(item.id), item.matrix) : []);
+    let result = null, currentMoving = moving, currentFollowers = followers;
+    const accumulated = new Matrix4();
+    let before = null;
+    for (let pass = 0; pass < 4; pass++) {
+      const step = optimizePpi(fixed, currentMoving, currentFollowers, obstacles);
+      if (!step) break;
+      if (!before) before = step.before;
+      result = step;
+      const [x, y, z] = step.rotation;
+      const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), z)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), y))
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), x));
+      const center = new Vector3(...step.center);
+      const delta = new Matrix4().makeTranslation(...step.translation)
+        .multiply(new Matrix4().makeTranslation(...step.center))
+        .multiply(new Matrix4().makeRotationFromQuaternion(turn))
+        .multiply(new Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+      accumulated.premultiply(delta);
+      const moved = atom => {
+        const point = new Vector3(atom.x, atom.y, atom.z).applyMatrix4(delta);
+        return { ...atom, x: point.x, y: point.y, z: point.z };
+      };
+      currentMoving = currentMoving.map(moved);
+      currentFollowers = currentFollowers.map(moved);
+    }
+    const transforms = [];
+    if (result) {
+      const turn = new Quaternion().setFromRotationMatrix(accumulated);
+      for (const id of [message.b, ...followerIds]) {
+        const item = byId.get(id);
+        if (!item) continue;
+        const position = new Vector3(...item.matrix.slice(12, 15)).applyMatrix4(accumulated);
+        const rotation = turn.clone().multiply(new Quaternion(...item.rotation));
+        transforms.push({ id, state: { position: position.toArray(), rotation: rotation.toArray() } });
+      }
+    }
+    self.postMessage({ type: 'optimizePpi', revision: message.revision, transforms, before, after: result?.after });
+  }
 };

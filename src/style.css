@@ -31,6 +31,9 @@ button:disabled:hover { background: white; }
 .actions > div { display: flex; gap: 7px; }
 .actions button { flex: 1; min-width: 0; }
 .interface { display: grid; gap: 3px; padding: 7px 0; border-bottom: 1px solid #e3e9ed; font-size: 11px; }
+.interface-head { display: flex; align-items: start; gap: 6px; }
+.interface-head strong { flex: 1; min-width: 0; }
+.pair-optimize { flex: none; padding: 2px 6px; font-size: 11px; }
 .interface strong { color: #28455a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .interface span { color: #536d7e; }
 .legend { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 9px; color: #607586; font-size: 10px; }
@@ -45,9 +48,10 @@ button:disabled:hover { background: white; }
 .legend .clash::before { content: '×'; width: 11px; height: 13px; margin: 0 5px 0 0; background: none; color: #e52b67; font-size: 16px; font-weight: 700; line-height: 11px; text-align: center; }
 .distance-toggle { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: #536d7e; cursor: pointer; }
 .distance-toggle input { margin: 0; accent-color: #527d9d; }
-#cleanup { width: 100%; margin-top: 10px; }
 main { position: relative; min-width: 0; flex: 1; background: white; }
 #viewport { position: absolute; inset: 0; cursor: grab; }
+#viewport:focus { outline: none; }
+#viewport:focus-visible { outline: 2px solid #8eabc2; outline-offset: -2px; }
 #clash-markers { position: absolute; inset: 0; pointer-events: none; }
 .clash-marker { position: absolute; transform: translate(-50%, -50%); color: #e52b67; font: 700 20px/1 Arial, Helvetica, sans-serif; text-shadow: 0 0 2px white, 0 0 4px white; }
 .clash-marker[hidden] { display: none; }

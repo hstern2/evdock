@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { optimizeLigand } from '../src/ligand-optimize.js';
+
+const distance = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
+
+test('local ligand relaxation clears receptor overlap without stretching bonds', () => {
+  const atoms = [0, 1.5, 3].map(x => ({ x, y: 0, z: 0, element: 'C' }));
+  const result = optimizeLigand(atoms, [[0, 1], [1, 2]], [{ x: 0, y: 0, z: 1.5, element: 'C' }]);
+  assert.ok(result);
+  assert.equal(result.before, 2);
+  assert.equal(result.after, 0);
+  assert.ok(Math.abs(distance(result.positions[0], result.positions[1]) - 1.5) < 0.03);
+  assert.ok(Math.abs(distance(result.positions[1], result.positions[2]) - 1.5) < 0.03);
+});
+
+test('local ligand relaxation preserves a tetrahedral stereocenter', () => {
+  const atoms = [
+    { x: 0, y: 0, z: 0, element: 'C' },
+    { x: 0.9, y: 0.9, z: 0.9, element: 'N' },
+    { x: -0.9, y: -0.9, z: 0.9, element: 'O' },
+    { x: -0.9, y: 0.9, z: -0.9, element: 'F' },
+    { x: 0.9, y: -0.9, z: -0.9, element: 'C' }
+  ];
+  const result = optimizeLigand(atoms, [[0, 1], [0, 2], [0, 3], [0, 4]],
+    [{ x: 1.5, y: 1.5, z: 1.5, element: 'C' }]);
+  assert.ok(result);
+  assert.equal(result.after, 0);
+  function volume(points) {
+    const [center, a, b, c] = points;
+    const u = a.map((value, i) => value - center[i]);
+    const v = b.map((value, i) => value - center[i]);
+    const w = c.map((value, i) => value - center[i]);
+    return u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) +
+      u[2] * (v[0] * w[1] - v[1] * w[0]);
+  }
+  const before = volume(atoms.slice(0, 4).map(atom => [atom.x, atom.y, atom.z]));
+  const after = volume(result.positions.slice(0, 4));
+  assert.ok(before * after > 0);
+});

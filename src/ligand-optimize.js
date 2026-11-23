@@ -1,0 +1,186 @@
+const radii = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
+const radius = element => radii[element] || 1.7;
+const metals = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
+const distance = (xyz, i, j) => Math.hypot(xyz[3 * i] - xyz[3 * j], xyz[3 * i + 1] - xyz[3 * j + 1], xyz[3 * i + 2] - xyz[3 * j + 2]);
+const cell = 8;
+const cellKey = (x, y, z) => `${x}|${y}|${z}`;
+
+function environmentGrid(atoms) {
+  const cells = new Map();
+  for (const atom of atoms) {
+    const key = cellKey(Math.floor(atom.x / cell), Math.floor(atom.y / cell), Math.floor(atom.z / cell));
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(atom);
+  }
+  return cells;
+}
+
+function ligandGeometry(atoms, bonds, origin) {
+  const count = atoms.length, adjacency = Array.from({ length: count }, () => []);
+  const constraints = [], constrained = new Set();
+  function keep(i, j, strength) {
+    if (i > j) [i, j] = [j, i];
+    const key = i * count + j;
+    if (constrained.has(key)) return;
+    constrained.add(key);
+    constraints.push({ i, j, length: distance(origin, i, j), strength });
+  }
+  for (const bond of bonds) {
+    const i = bond[0], j = bond[1];
+    if (i < 0 || j < 0 || i >= count || j >= count || i === j) continue;
+    adjacency[i].push(j); adjacency[j].push(i);
+    keep(i, j, 70);
+  }
+  for (let center = 0; center < count; center++) {
+    const ends = adjacency[center];
+    for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) keep(ends[a], ends[b], 18);
+  }
+  // Distances within a ring keep it rigid while bonds outside rings may twist.
+  for (const bond of bonds) {
+    const start = bond[0], end = bond[1], queue = [[start]], seen = new Set([start]);
+    let ring = null;
+    while (queue.length && !ring) {
+      const path = queue.shift();
+      if (path.length > 8) continue;
+      for (const next of adjacency[path.at(-1)]) {
+        if (path.at(-1) === start && next === end) continue;
+        if (next === end && path.length >= 3) { ring = [...path, end]; break; }
+        if (!seen.has(next)) { seen.add(next); queue.push([...path, next]); }
+      }
+    }
+    if (ring) for (let a = 0; a < ring.length; a++) for (let b = a + 1; b < ring.length; b++) keep(ring[a], ring[b], 12);
+  }
+  const internal = [];
+  for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) {
+    if (constrained.has(i * count + j) || atoms[i].element === 'H' || atoms[j].element === 'H') continue;
+    const minimum = Math.min(distance(origin, i, j) + 0.05, radius(atoms[i].element) + radius(atoms[j].element) - 0.55);
+    internal.push({ i, j, minimum });
+  }
+  const stereo = adjacency.flatMap((neighbors, center) => {
+    if (neighbors.length < 3) return [];
+    const [a, b, c] = neighbors;
+    const volume = signedVolume(origin, center, a, b, c);
+    return Math.abs(volume) > 0.5 ? [{ center, a, b, c, volume }] : [];
+  });
+  return { constraints, internal, stereo };
+}
+
+function signedVolume(xyz, center, a, b, c) {
+  const ax = xyz[3 * a] - xyz[3 * center], ay = xyz[3 * a + 1] - xyz[3 * center + 1], az = xyz[3 * a + 2] - xyz[3 * center + 2];
+  const bx = xyz[3 * b] - xyz[3 * center], by = xyz[3 * b + 1] - xyz[3 * center + 1], bz = xyz[3 * b + 2] - xyz[3 * center + 2];
+  const cx = xyz[3 * c] - xyz[3 * center], cy = xyz[3 * c + 1] - xyz[3 * center + 1], cz = xyz[3 * c + 2] - xyz[3 * center + 2];
+  return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+}
+
+export function optimizeLigand(atoms, bonds, environment, targetId = null) {
+  if (!atoms.length || !bonds.length || !environment.length) return null;
+  const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
+  const { constraints, internal, stereo } = ligandGeometry(atoms, bonds, origin);
+  const grid = environmentGrid(environment);
+  const nearby = [];
+  function evaluate(xyz, withGradient = false) {
+    const gradient = withGradient ? new Float64Array(xyz.length) : null;
+    let energy = 0, clashes = 0;
+    function pair(i, j, target, strength, oneSided = false) {
+      const a = 3 * i, b = 3 * j;
+      const dx = xyz[a] - xyz[b], dy = xyz[a + 1] - xyz[b + 1], dz = xyz[a + 2] - xyz[b + 2];
+      const d = Math.max(1e-5, Math.hypot(dx, dy, dz)), delta = d - target;
+      if (oneSided && delta >= 0) return;
+      energy += strength * delta * delta;
+      if (!gradient) return;
+      const scale = 2 * strength * delta / d;
+      gradient[a] += dx * scale; gradient[a + 1] += dy * scale; gradient[a + 2] += dz * scale;
+      gradient[b] -= dx * scale; gradient[b + 1] -= dy * scale; gradient[b + 2] -= dz * scale;
+    }
+    for (const item of constraints) pair(item.i, item.j, item.length, item.strength);
+    for (const item of internal) pair(item.i, item.j, item.minimum, 4, true);
+    for (const item of stereo) {
+      const { center, a, b, c, volume } = item;
+      const current = signedVolume(xyz, center, a, b, c);
+      if (current / volume >= 0.7) continue;
+      const delta = current - 0.7 * volume;
+      energy += 10 * delta * delta;
+      if (!gradient) continue;
+      const ax = xyz[3 * a] - xyz[3 * center], ay = xyz[3 * a + 1] - xyz[3 * center + 1], az = xyz[3 * a + 2] - xyz[3 * center + 2];
+      const bx = xyz[3 * b] - xyz[3 * center], by = xyz[3 * b + 1] - xyz[3 * center + 1], bz = xyz[3 * b + 2] - xyz[3 * center + 2];
+      const cx = xyz[3 * c] - xyz[3 * center], cy = xyz[3 * c + 1] - xyz[3 * center + 1], cz = xyz[3 * c + 2] - xyz[3 * center + 2];
+      const scale = 20 * delta;
+      const da = [by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx];
+      const db = [cy * az - cz * ay, cz * ax - cx * az, cx * ay - cy * ax];
+      const dc = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+      for (let axis = 0; axis < 3; axis++) {
+        gradient[3 * a + axis] += scale * da[axis];
+        gradient[3 * b + axis] += scale * db[axis];
+        gradient[3 * c + axis] += scale * dc[axis];
+        gradient[3 * center + axis] -= scale * (da[axis] + db[axis] + dc[axis]);
+      }
+    }
+    for (let index = 0; index < xyz.length; index++) {
+      const delta = xyz[index] - origin[index];
+      energy += 0.12 * delta * delta;
+      if (gradient) gradient[index] += 0.24 * delta;
+    }
+    for (let i = 0; i < atoms.length; i++) {
+      if (atoms[i].element === 'H' || atoms[i].element === 'D') continue;
+      const offset = 3 * i, x = xyz[offset], y = xyz[offset + 1], z = xyz[offset + 2];
+      const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+      nearby.length = 0;
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+        const bucket = grid.get(cellKey(cx + dx, cy + dy, cz + dz));
+        if (bucket) nearby.push(...bucket);
+      }
+      for (const atom of nearby) {
+        const dx = x - atom.x, dy = y - atom.y, dz = z - atom.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > 7.2 ** 2) continue;
+        const d = Math.max(1e-5, Math.sqrt(d2));
+        const sum = radius(atoms[i].element) + radius(atom.element);
+        const coordination = metals.has(atom.element) && ['N', 'O', 'S'].includes(atoms[i].element);
+        const limit = coordination ? 1.75 : sum - 0.6;
+        const clearance = limit + 0.18;
+        let slope = 0;
+        if (d < limit) clashes++;
+        if (d < clearance) {
+          const overlap = clearance - d;
+          energy += 40 * overlap * overlap;
+          slope -= 80 * overlap;
+        }
+        const delta = (d - (coordination ? 2.1 : sum + 0.2)) / 0.75;
+        if ((targetId === null || atom.groupId === targetId) && Math.abs(delta) < 3) {
+          const attraction = 0.09 * Math.exp(-0.5 * delta * delta);
+          energy -= attraction;
+          slope += attraction * delta / 0.75;
+        }
+        if (gradient) {
+          const scale = slope / d;
+          gradient[offset] += dx * scale; gradient[offset + 1] += dy * scale; gradient[offset + 2] += dz * scale;
+        }
+      }
+    }
+    return { energy, clashes, gradient };
+  }
+  let xyz = origin.slice(), state = evaluate(xyz, true);
+  const before = state.clashes, initialEnergy = state.energy;
+  for (let iteration = 0; iteration < 160; iteration++) {
+    const force = Math.max(...state.gradient.map(Math.abs));
+    if (force < 1e-3) break;
+    let step = Math.min(0.08, 0.16 / force), next = null, candidate;
+    for (let attempt = 0; attempt < 10; attempt++, step *= 0.5) {
+      candidate = xyz.map((value, i) => value - step * state.gradient[i]);
+      next = evaluate(candidate);
+      if (next.energy < state.energy - 1e-8) break;
+      next = null;
+    }
+    if (!next) break;
+    const improvement = state.energy - next.energy;
+    xyz = candidate;
+    state = evaluate(xyz, true);
+    if (improvement < 1e-5) break;
+  }
+  if (state.clashes > before || state.energy >= initialEnergy - 0.001) return null;
+  if (constraints.some(item => Math.abs(distance(xyz, item.i, item.j) - item.length) >
+      (item.strength === 70 ? 0.15 : item.strength === 18 ? 0.25 : 0.3))) return null;
+  if (stereo.some(item => signedVolume(xyz, item.center, item.a, item.b, item.c) * item.volume < 0.2 * item.volume ** 2)) return null;
+  return { positions: Array.from({ length: atoms.length }, (_, i) => [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]]),
+    before, after: state.clashes };
+}
