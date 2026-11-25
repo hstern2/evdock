@@ -38,3 +38,15 @@ test('local ligand relaxation preserves a tetrahedral stereocenter', () => {
   const after = volume(result.positions.slice(0, 4));
   assert.ok(before * after > 0);
 });
+
+test('one ligand optimization clears exact overlaps without deforming the ligand', () => {
+  const atoms = [0, 1.5, 3].map(x => ({ x, y: 0, z: 0, element: 'C' }));
+  const environment = [0, 1.5, 3, 4.5, 6].map((x, i) =>
+    ({ x, y: 0, z: 0, element: 'C', groupId: 1, residue: `R${i}` }));
+  const result = optimizeLigand(atoms, [[0, 1], [1, 2]], environment, 1);
+  assert.ok(result);
+  assert.ok(result.before > 0);
+  assert.equal(result.after, 0);
+  assert.ok(Math.abs(distance(result.positions[0], result.positions[1]) - 1.5) < 0.15);
+  assert.ok(Math.abs(distance(result.positions[1], result.positions[2]) - 1.5) < 0.15);
+});

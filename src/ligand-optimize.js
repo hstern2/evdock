@@ -3,7 +3,8 @@ const radius = element => radii[element] || 1.7;
 const metals = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
 const distance = (xyz, i, j) => Math.hypot(xyz[3 * i] - xyz[3 * j], xyz[3 * i + 1] - xyz[3 * j + 1], xyz[3 * i + 2] - xyz[3 * j + 2]);
 const cell = 8;
-const cellKey = (x, y, z) => `${x}|${y}|${z}`;
+const cellKey = (x, y, z) => x >= -1024 && x < 1024 && y >= -1024 && y < 1024 && z >= -1024 && z < 1024 ?
+  (x + 1024) * 4194304 + (y + 1024) * 2048 + z + 1024 : `${x}|${y}|${z}`;
 
 function environmentGrid(atoms) {
   const cells = new Map();
@@ -78,6 +79,11 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
   const { constraints, internal, stereo } = ligandGeometry(atoms, bonds, origin);
   const grid = environmentGrid(environment);
   const nearby = [];
+  function validGeometry(coords) {
+    return constraints.every(item => Math.abs(distance(coords, item.i, item.j) - item.length) <=
+      (item.strength === 70 ? 0.15 : item.strength === 18 ? 0.25 : 0.3)) &&
+      stereo.every(item => signedVolume(coords, item.center, item.a, item.b, item.c) * item.volume >= 0.2 * item.volume ** 2);
+  }
   function evaluate(xyz, withGradient = false) {
     const gradient = withGradient ? new Float64Array(xyz.length) : null;
     let energy = 0, clashes = 0;
@@ -177,10 +183,63 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
     state = evaluate(xyz, true);
     if (improvement < 1e-5) break;
   }
-  if (state.clashes > before || state.energy >= initialEnergy - 0.001) return null;
-  if (constraints.some(item => Math.abs(distance(xyz, item.i, item.j) - item.length) >
-      (item.strength === 70 ? 0.15 : item.strength === 18 ? 0.25 : 0.3))) return null;
-  if (stereo.some(item => signedVolume(xyz, item.center, item.a, item.b, item.c) * item.volume < 0.2 * item.volume ** 2)) return null;
+  if (state.clashes || !validGeometry(xyz)) {
+    function shiftedScore(base, shift, countContacts = false) {
+      let clashes = 0;
+      const contacts = countContacts ? new Set() : null;
+      for (let i = 0; i < atoms.length; i++) {
+        if (atoms[i].element === 'H' || atoms[i].element === 'D') continue;
+        const x = base[3 * i] + shift[0], y = base[3 * i + 1] + shift[1], z = base[3 * i + 2] + shift[2];
+        const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++)
+          for (const atom of grid.get(cellKey(cx + dx, cy + dy, cz + dz)) || []) {
+            const ox = x - atom.x, oy = y - atom.y, oz = z - atom.z;
+            const d2 = ox * ox + oy * oy + oz * oz;
+            if (d2 >= 5.5 ** 2) continue;
+            const coordinated = metals.has(atom.element) && ['N', 'O', 'S'].includes(atoms[i].element);
+            const limit = coordinated ? 1.75 : radius(atoms[i].element) + radius(atom.element) - 0.6;
+            if (d2 < limit * limit) {
+              if (!contacts) return { clashes: 1 };
+              clashes++;
+            }
+            if (contacts && (targetId === null || atom.groupId === targetId)) contacts.add(atom.residue);
+          }
+      }
+      return { clashes, contacts: contacts?.size || 0 };
+    }
+    let clear = null;
+    for (const base of [xyz, origin]) {
+      if (!validGeometry(base)) continue;
+      for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+        const length = Math.hypot(x, y, z);
+        if (!length) continue;
+        const direction = [x / length, y / length, z / length];
+        let low = 0, high = 0.5;
+        while (high <= 16 && shiftedScore(base, direction.map(value => value * high)).clashes) {
+          low = high;
+          high *= 2;
+        }
+        if (high > 16) continue;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const mid = (low + high) / 2;
+          if (shiftedScore(base, direction.map(value => value * mid)).clashes) low = mid;
+          else high = mid;
+        }
+        const shift = direction.map(value => value * (high + 0.04));
+        const score = shiftedScore(base, shift, true);
+        if (score.clashes) continue;
+        if (!clear || score.contacts > clear.contacts ||
+            score.contacts === clear.contacts && high < clear.distance)
+          clear = { base, shift, contacts: score.contacts, distance: high };
+      }
+    }
+    if (clear) {
+      xyz = clear.base.map((value, index) => value + clear.shift[index % 3]);
+      state = evaluate(xyz);
+    }
+  }
+  if (state.clashes > before || state.clashes === before && state.energy >= initialEnergy - 0.001) return null;
+  if (!validGeometry(xyz)) return null;
   return { positions: Array.from({ length: atoms.length }, (_, i) => [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]]),
     before, after: state.clashes };
 }
