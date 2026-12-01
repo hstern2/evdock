@@ -23,7 +23,7 @@ document.getElementById('app').innerHTML = [
   '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
-  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div></main></div>'
+  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div></main></div>'
 ].join('');
 
 const $ = id => document.getElementById(id);
@@ -37,6 +37,7 @@ stage.mouseControls.remove('drag-ctrl-shift-left');
 stage.mouseControls.remove('drag-ctrl-shift-right');
 stage.mouseControls.remove('drag-shift-left');
 stage.mouseControls.remove('drag-right');
+stage.mouseControls.remove('drag-middle');
 stage.mouseControls.add('clickPick-left', (_stage, pick) => {
   if (gesture || loadCount || optimizationPending) return;
   const group = groups.find(item => item.component === pick?.component);
@@ -53,6 +54,9 @@ stage.mouseControls.add('clickPick-left', (_stage, pick) => {
 });
 stage.mouseControls.remove('drag-left');
 stage.mouseControls.add('drag-left', (viewer, dx, dy) => {
+  if (!objectDragCandidate && !gesture) viewer.trackballControls.rotate(dx, dy);
+});
+stage.mouseControls.add('drag-middle', (viewer, dx, dy) => {
   if (!objectDragCandidate && !gesture) viewer.trackballControls.rotate(dx, dy);
 });
 stage.mouseControls.add('drag-right', (viewer, dx, dy) => {
@@ -1382,7 +1386,7 @@ function endGesture(event) {
 stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
   objectDragCandidate = null;
   const kind = event.button === 2 || event.button === 0 && event.shiftKey ? 'move' :
-    event.button === 0 ? 'rotate' : null;
+    event.button === 0 || event.button === 1 ? 'rotate' : null;
   if (!kind || event.altKey || event.ctrlKey || event.metaKey ||
       loadCount || optimizationPending || editGroup || !selected.size) return;
   const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
