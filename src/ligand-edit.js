@@ -46,14 +46,25 @@ export function canCloseRing(atoms, bonds, start, end, order = 1) {
   return false;
 }
 
-export function closeRingGeometry(atoms, bonds, start, end, order = 1, environment = []) {
-  if (!canCloseRing(atoms, bonds, start, end, order) || atoms.length > 128) return null;
+export function canSetBondOrder(atoms, bonds, start, end, order) {
+  if (![1, 2, 3].includes(order) || !bonds.some(([a, b]) =>
+    a === start && b === end || a === end && b === start)) return false;
+  const others = bonds.filter(([a, b]) => !(a === start && b === end || a === end && b === start));
+  return canGrow(atoms, others, start, order, atoms[end].element) &&
+    canGrow(atoms, others, end, order, atoms[start].element);
+}
+
+export function closeRingGeometry(atoms, bonds, start, end, order = 1, environment = [], replace = false) {
+  if (atoms.length > 128 || !(replace ? canSetBondOrder(atoms, bonds, start, end, order) :
+    canCloseRing(atoms, bonds, start, end, order))) return null;
   const ideal = bondLength(atoms[start].element, atoms[end].element) -
     (order === 3 ? 0.23 : order === 2 ? 0.12 : 0);
   if (length(xyz(atoms[start]), xyz(atoms[end])) > 4.5) return null;
   const origin = Float64Array.from(atoms.flatMap(atom => xyz(atom)));
   const coords = origin.slice();
-  const edges = [...bonds, [start, end, order]];
+  const changed = (a, b) => a === start && b === end || a === end && b === start;
+  const edges = replace ? bonds.map(([a, b, old]) => [a, b, changed(a, b) ? order : old]) :
+    [...bonds, [start, end, order]];
   const adjacent = atoms.map(() => []);
   const terms = [];
   const excluded = new Set();
@@ -61,7 +72,7 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
   for (const [a, b] of edges) {
     adjacent[a].push(b); adjacent[b].push(a);
     excluded.add(pairKey(a, b));
-    terms.push([a, b, a === start && b === end ? ideal : length(xyz(atoms[a]), xyz(atoms[b])), 90]);
+    terms.push([a, b, changed(a, b) ? ideal : length(xyz(atoms[a]), xyz(atoms[b])), 90]);
   }
   for (let center = 0; center < atoms.length; center++) {
     const ends = adjacent[center];
@@ -147,11 +158,11 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
     return x[0] * (y[1] * z[2] - y[2] * z[1]) +
       x[1] * (y[2] * z[0] - y[0] * z[2]) + x[2] * (y[0] * z[1] - y[1] * z[0]);
   }
-  if (Math.abs(finalDistance - ideal) > 0.15 || bonds.some(([a, b]) =>
+  if (Math.abs(finalDistance - ideal) > 0.15 || bonds.some(([a, b]) => !changed(a, b) &&
     Math.abs(Math.hypot(coords[3 * a] - coords[3 * b], coords[3 * a + 1] - coords[3 * b + 1],
       coords[3 * a + 2] - coords[3 * b + 2]) - length(xyz(atoms[a]), xyz(atoms[b]))) > 0.2) ||
       adjacent.some((allNeighbors, center) => {
-        const neighbors = allNeighbors.filter(index => !(center === start && index === end ||
+        const neighbors = replace ? allNeighbors : allNeighbors.filter(index => !(center === start && index === end ||
           center === end && index === start));
         if (neighbors.length < 3) return false;
         const [a, b, c] = neighbors;

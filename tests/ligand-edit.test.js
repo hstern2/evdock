@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addAtomPosition, canCloseRing, canGrow, closeRingGeometry, ligandSdf, removeTerminalAtom } from '../src/ligand-edit.js';
+import { addAtomPosition, canCloseRing, canGrow, canSetBondOrder, closeRingGeometry, ligandSdf, removeTerminalAtom } from '../src/ligand-edit.js';
 
 const atom = (x, y, z, element = 'C') => ({ x, y, z, element });
 
@@ -50,6 +50,16 @@ test('bond order controls added atom geometry and valence', () => {
   assert.equal(canGrow(atoms, [[0, 1, 1]], 1, 2, 'F'), false);
   assert.equal(canGrow(atoms, [[0, 1, 1]], 1, 3, 'N'), true);
   assert.equal(canGrow(atoms, [[0, 1, 2]], 1, 3, 'N'), false);
+});
+
+test('bond click can increase order while keeping valid valence and geometry', () => {
+  const atoms = [atom(0, 0, 0), atom(1.54, 0, 0)];
+  const bonds = [[0, 1, 1]];
+  assert.equal(canSetBondOrder(atoms, bonds, 0, 1, 2), true);
+  const positions = closeRingGeometry(atoms, bonds, 0, 1, 2, [], true);
+  assert.ok(positions);
+  assert.ok(Math.abs(Math.hypot(...positions[0].map((v, i) => v - positions[1][i])) - 1.42) < 0.15);
+  assert.equal(canSetBondOrder([atom(0, 0, 0, 'O'), atoms[1]], bonds, 0, 1, 3), false);
 });
 
 test('terminal atom removal remaps bonds without changing remaining coordinates', () => {
