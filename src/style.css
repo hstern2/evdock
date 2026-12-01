@@ -19,17 +19,20 @@ button:disabled:hover { background: white; }
 .group.selected { background: #fff0dc; box-shadow: inset 3px 0 #e38829; }
 .group.hovered { background: #e5f6fa; box-shadow: inset 3px 0 #43b5cc; }
 .group.selected.hovered { background: #ffe7ba; box-shadow: inset 3px 0 #ffbd4a; }
+.group.is-hidden .group-label, .group.is-hidden .badge { opacity: .45; }
 .group input { margin: 0; accent-color: #d77818; }
 .group-label { flex: 1; min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; border: 0; background: none; }
 .group-label:hover { background: none; color: #11649c; }
-.group-delete { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
-.group-delete svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.group-icon { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
+.group-icon svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.group-visibility:hover, .group-visibility:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
 .group-delete:hover, .group-delete:focus-visible { background: #fde9e6; color: #b74337; outline: none; }
 .badge { width: 16px; height: 16px; flex: none; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
 .badge.ligand { background: #ae7b41; }
 .actions { display: grid; gap: 7px; }
 .actions > div { display: flex; gap: 7px; }
 .actions button { flex: 1; min-width: 0; }
+.actions > button { width: 100%; }
 .interface { display: grid; gap: 3px; padding: 7px 0; border-bottom: 1px solid #e3e9ed; font-size: 11px; }
 .interface-head { display: flex; align-items: start; gap: 6px; }
 .interface-head strong { flex: 1; min-width: 0; }
@@ -60,17 +63,15 @@ main { position: relative; min-width: 0; flex: 1; background: white; }
 #distance-labels { position: absolute; inset: 0; pointer-events: none; }
 .distance-label { position: absolute; transform: translate(-50%, -50%); padding: 1px 3px; border-radius: 2px; background: #fffffff0; font-size: 10px; line-height: 1.2; white-space: nowrap; }
 .distance-label[hidden] { display: none; }
-#gizmo { position: absolute; width: 68px; height: 68px; transform: translate(-50%, -50%); pointer-events: none; }
+#gizmo { position: absolute; width: 36px; height: 36px; transform: translate(-50%, -50%); pointer-events: none; }
 #gizmo[hidden] { display: none; }
 #gizmo button { position: absolute; cursor: grab; pointer-events: auto; touch-action: none; transition: background-color .12s ease, border-color .12s ease, box-shadow .12s ease, color .12s ease; }
 #gizmo button:active { cursor: grabbing; }
-#rotate-handle { inset: 0; width: 68px; height: 68px; border: 0; background: none; padding: 0; }
-#rotate-handle svg { display: block; width: 68px; height: 68px; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; transition: filter .12s ease; }
-#rotate-handle .ring-back { stroke: #fff; stroke-width: 7; }
-#rotate-handle .ring-front { stroke: #d87918; stroke-width: 3.5; }
+#rotate-handle { inset: 0; width: 36px; height: 36px; border: 0; background: none; padding: 0; }
+#rotate-handle svg { display: block; width: 36px; height: 36px; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; transition: filter .12s ease; }
+#rotate-handle .ring-back { stroke: #fff; stroke-width: 8; }
+#rotate-handle .ring-front { stroke: #d87918; stroke-width: 5; }
 #rotate-handle:hover svg, #rotate-handle:focus-visible svg { filter: drop-shadow(0 0 5px #ffad45) drop-shadow(0 0 11px #ffad45); }
 #rotate-handle:hover .ring-front, #rotate-handle:focus-visible .ring-front { stroke: #ffae27; }
 #rotate-handle:focus-visible { outline: none; }
-#move-handle { left: 18px; top: 18px; width: 32px; height: 32px; border: 2px solid #fff; border-radius: 50%; background: #e38829; color: white; font-size: 24px; line-height: 24px; padding: 0; box-shadow: 0 1px 6px #0005; }
-#move-handle:hover, #move-handle:focus-visible { background: #ffc02f; border-color: #fff; color: #683000; box-shadow: 0 0 0 6px #ffc55e88, 0 0 24px 9px #ffae42cc; outline: none; }
 @media (max-width: 640px) { aside { width: 220px; } }

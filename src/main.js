@@ -1,5 +1,6 @@
 import * as NGL from 'ngl';
 import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color } from 'three';
+import { restoreLigandPose } from './ligand-restore.js';
 import './style.css';
 
 document.getElementById('app').innerHTML = [
@@ -15,10 +16,10 @@ document.getElementById('app').innerHTML = [
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
   '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
-  '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div></section>',
+  '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div>',
+  '<button id="restore-pdb" title="Restore selected ligands to their PDB geometry at the current pose" hidden>Restore PDB</button></section>',
   '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="gizmo" hidden>',
   '<button id="rotate-handle" title="Rotate selected groups" aria-label="Rotate selected groups"><svg viewBox="0 0 68 68" aria-hidden="true"><g class="ring-back"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/></g><g class="ring-front"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/><path d="M57 28 L63 34 L57 40 M28 10 L34 4 L40 10"/></g></svg></button>',
-  '<button id="move-handle" title="Move selected groups" aria-label="Move selected groups">✥</button>',
   '</div></main></div>'
 ].join('');
 
@@ -39,9 +40,24 @@ stage.mouseControls.add('clickPick-left', (_stage, pick) => {
   colorGroup(group);
   renderGroups();
 });
+stage.mouseControls.add('doubleClick-left', (_stage, x, y) => {
+  if (!stage.pickingControls.pick(x, y)?.component) clearSelection();
+});
+stage.mouseControls.remove('drag-left');
+stage.mouseControls.add('drag-left', (viewer, dx, dy) => {
+  if (!objectDragCandidate && !gesture) viewer.trackballControls.rotate(dx, dy);
+});
 
 const groups = [];
 const selected = new Set();
+function visibleGroups() { return groups.filter(group => !group.hidden); }
+function clearSelection() {
+  if (!selected.size) return;
+  const previous = [...selected];
+  selected.clear();
+  for (const group of previous) colorGroup(group);
+  renderGroups();
+}
 const analysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
 const liveAnalysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
 const CONTACT_LIMIT = 128;
@@ -79,6 +95,7 @@ let sourceCount = 0;
 let loadCount = 0;
 let loadQueue = Promise.resolve();
 let gesture = null;
+let objectDragCandidate = null;
 let hovered = null;
 let analysisRevision = 0;
 let renderedRevision = 0;
@@ -120,6 +137,9 @@ function colorGroup(group) {
   if (changed && stickMesh.instanceColor) stickMesh.instanceColor.needsUpdate = true;
   stage.viewer.requestRender();
 }
+function updatePointerCursor() {
+  stage.viewer.renderer.domElement.style.cursor = gesture ? 'grabbing' : hovered && selected.has(hovered) ? 'move' : 'grab';
+}
 function hoverGroup(group) {
   if (hovered === group) return;
   const previous = hovered;
@@ -129,6 +149,7 @@ function hoverGroup(group) {
   for (const item of groups) {
     item.row?.classList.toggle('hovered', item === group);
   }
+  updatePointerCursor();
 }
 stage.signals.hovered.add(pick => {
   if (!gesture) hoverGroup(groups.find(group => group.component === pick?.component) || null);
@@ -262,7 +283,7 @@ $('distances').addEventListener('change', event => {
 function updateOverlayPositions() {
   const a = new Vector3(), b = new Vector3(), start = new Vector3(), end = new Vector3();
   const activeResidues = new Set();
-  const visibleGroupSet = new Set(groups);
+  const visibleGroupSet = new Set(visibleGroups());
   const inverseMatrices = new Map();
   for (let i = 0; i < overlayLines.length; i++) {
     const line = overlayLines[i];
@@ -350,6 +371,25 @@ function ligandWorldSnapshot(positions) {
   for (const point of positions) for (let axis = 0; axis < 3; axis++) center[axis] += point[axis] / positions.length;
   return { center, atoms: positions, transform: { position: center, rotation: [0, 0, 0, 1] } };
 }
+function restoreSelectedPdbLigands() {
+  const targets = activeGroups();
+  if (!targets.length || targets.some(group => !group.originalAtoms) || loadCount || gesture || optimizationPending) return;
+  const changes = [];
+  for (const group of targets) {
+    const current = group.atoms.map(atom => world(group, atom).toArray());
+    const heavy = group.atoms.flatMap((atom, i) => atom.element === 'H' || atom.element === 'D' ? [] : [i]);
+    const positions = restoreLigandPose(group.originalAtoms, current, heavy);
+    if (!positions || positions.every((point, i) => point.every((value, axis) => Math.abs(value - current[i][axis]) < 0.001))) continue;
+    const before = atomSnapshot(group);
+    applyAtomSnapshot(group, ligandWorldSnapshot(positions));
+    changes.push({ group, before, after: atomSnapshot(group) });
+  }
+  if (!changes.length) return;
+  recordAction({ type: 'atoms', changes });
+  displayedPairs = [];
+  renderInterfaces(displayedPairs);
+  scoreBoth();
+}
 function syncAtomWorkers(group) {
   const positions = group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D')
     .map(atom => [atom.x - group.center[0], atom.y - group.center[1], atom.z - group.center[2]]);
@@ -367,6 +407,7 @@ function applyAtomSnapshot(group, snapshot) {
     store.z[i] = atom.z - group.center[2];
   });
   group.component.structure.refreshPosition();
+  updateLocalBounds(group);
   group.component.updateRepresentations({ position: true });
   applyTransform(group, snapshot.transform);
   syncAtomWorkers(group);
@@ -393,7 +434,7 @@ function nextLigandOptimization() {
     const input = ligandInput(group);
     if (!input) { ligandOptimization.unavailable++; continue; }
     analysis.postMessage({ type: 'optimizeLigand', revision: ligandOptimization.revision, id: group.id, targetId,
-      ...input, transforms: groups.map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
+      ...input, transforms: visibleGroups().map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
     return;
   }
   const { changes, unavailable } = ligandOptimization;
@@ -433,7 +474,7 @@ function scheduleAnalysis(delay = 0, fast = false) {
     analysisTimer = null;
     const lane = fast ? 'fast' : 'full';
     scorePending[lane] = { type: 'score', revision: analysisRevision, fast,
-      transforms: groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray() })) };
+      transforms: visibleGroups().map(group => ({ id: group.id, matrix: group.component.matrix.toArray() })) };
     sendPendingScore(lane);
   }, delay);
 }
@@ -441,7 +482,7 @@ function scoreBoth() {
   if (analysisTimer) clearTimeout(analysisTimer);
   analysisTimer = null;
   const revision = ++analysisRevision;
-  const transforms = groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray() }));
+  const transforms = visibleGroups().map(group => ({ id: group.id, matrix: group.component.matrix.toArray() }));
   scorePending.fast = { type: 'score', revision, fast: true, transforms };
   scorePending.full = { type: 'score', revision, fast: false, transforms };
   sendPendingScore('fast');
@@ -499,7 +540,7 @@ function chooseClashSites(pairs) {
 function renderInterfaces(pairs) {
   const section = $('interface-section');
   const ligandSection = $('ligand-section');
-  const groupById = new Map(groups.map(group => [group.id, group]));
+  const groupById = new Map(visibleGroups().map(group => [group.id, group]));
   const activePairs = pairs.filter(pair => groupById.has(pair.a) && groupById.has(pair.b));
   const visiblePairs = activePairs.filter(pair => pair.contacts > 0 || pair.clashes > 0);
   const proteinPairs = visiblePairs.filter(pair => groupById.get(pair.a).type === 'protein' && groupById.get(pair.b).type === 'protein');
@@ -691,7 +732,16 @@ function analysisError() {
 }
 analysis.onerror = analysisError;
 liveAnalysis.onerror = analysisError;
-function activeGroups() { return [...selected].filter(group => groups.includes(group)); }
+function activeGroups() { return [...selected].filter(group => groups.includes(group) && !group.hidden); }
+function updateLocalBounds(group) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const atom of group.atoms) for (let axis = 0; axis < 3; axis++) {
+    const value = atom[['x', 'y', 'z'][axis]] - group.center[axis];
+    min[axis] = Math.min(min[axis], value);
+    max[axis] = Math.max(max[axis], value);
+  }
+  group.localBounds = { min, max };
+}
 function selectionCentroid() {
   const total = new Vector3();
   let count = 0;
@@ -706,24 +756,36 @@ function positionHandle() {
   const gizmo = $('gizmo');
   if (!pivot) { gizmo.hidden = true; return; }
   const point = stage.viewerControls.getPositionOnCanvas(pivot);
-  const x = point.x, y = $('viewport').clientHeight - point.y;
-  gizmo.style.left = x + 'px';
-  gizmo.style.top = y + 'px';
-  gizmo.hidden = x < 0 || x > $('viewport').clientWidth || y < 0 || y > $('viewport').clientHeight;
+  const width = $('viewport').clientWidth, height = $('viewport').clientHeight;
+  const pivotY = height - point.y;
+  gizmo.hidden = point.x < 0 || point.x > width || pivotY < 0 || pivotY > height;
+  if (gizmo.hidden) return;
+  let top = height;
+  for (const group of activeGroups()) {
+    const { min, max } = group.localBounds;
+    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) {
+      const corner = new Vector3(x, y, z).applyMatrix4(group.component.matrix);
+      const projected = stage.viewerControls.getPositionOnCanvas(corner);
+      top = Math.min(top, height - projected.y);
+    }
+  }
+  gizmo.style.left = Math.max(18, Math.min(width - 18, point.x)) + 'px';
+  gizmo.style.top = Math.max(18, Math.min(height - 18, top - 22)) + 'px';
 }
 function renderGroups() {
   $('groups').replaceChildren();
   for (const group of groups) {
     const row = document.createElement('div');
-    row.className = 'group' + (selected.has(group) ? ' selected' : '');
+    row.className = 'group' + (selected.has(group) ? ' selected' : '') + (group.hidden ? ' is-hidden' : '');
     row.classList.toggle('hovered', hovered === group);
-    row.addEventListener('mouseenter', () => hoverGroup(group));
+    row.addEventListener('mouseenter', () => { if (!group.hidden) hoverGroup(group); });
     row.addEventListener('mouseleave', () => hoverGroup(null));
     group.row = row;
     const check = document.createElement('input');
     check.type = 'checkbox';
     check.setAttribute('aria-label', 'Select ' + group.sourceName + ' ' + group.name);
     check.checked = selected.has(group);
+    check.disabled = group.hidden;
     check.addEventListener('change', () => {
       if (gesture) { check.checked = selected.has(group); return; }
       if (check.checked) selected.add(group); else selected.delete(group);
@@ -736,14 +798,27 @@ function renderGroups() {
     const label = document.createElement('button');
     label.className = 'group-label';
     label.textContent = groupLabel(group);
+    label.disabled = group.hidden;
     label.addEventListener('click', () => {
       if (gesture) return;
       if (selected.has(group)) selected.delete(group); else selected.add(group);
       colorGroup(group);
       renderGroups();
     });
+    const visibility = document.createElement('button');
+    visibility.className = 'group-icon group-visibility';
+    visibility.type = 'button';
+    visibility.title = (group.hidden ? 'Show ' : 'Hide ') + group.name;
+    visibility.setAttribute('aria-label', visibility.title);
+    visibility.setAttribute('aria-pressed', String(!group.hidden));
+    visibility.disabled = loadCount > 0 || !!gesture || optimizationPending;
+    visibility.innerHTML = group.hidden ?
+      '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M8.6 5.2A8.4 8.4 0 0 1 10 5c4.6 0 7.5 5 7.5 5a11.4 11.4 0 0 1-2.1 2.6M5.5 6.5C3.6 8 2.5 10 2.5 10S5.4 15 10 15c.9 0 1.7-.2 2.5-.5"/></svg>' :
+      '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10S5.4 5 10 5s7.5 5 7.5 5-2.9 5-7.5 5-7.5-5-7.5-5Z"/><circle cx="10" cy="10" r="2.2"/></svg>';
+    visibility.addEventListener('click', () => toggleVisibility(group));
+    row.append(check, badge, label, visibility);
     const remove = document.createElement('button');
-    remove.className = 'group-delete';
+    remove.className = 'group-icon group-delete';
     remove.type = 'button';
     remove.title = 'Delete ' + group.name;
     remove.setAttribute('aria-label', 'Delete ' + group.name);
@@ -754,10 +829,13 @@ function renderGroups() {
       const state = removeGroup(group);
       if (state) recordAction({ type: 'delete', group, ...state });
     });
-    row.append(check, badge, label, remove);
+    row.append(remove);
     $('groups').append(row);
   }
   positionHandle();
+  updatePointerCursor();
+  const targets = activeGroups();
+  $('restore-pdb').hidden = !targets.length || targets.some(group => !group.originalAtoms);
 }
 function waitForViewer() {
   return new Promise((resolve, reject) => {
@@ -824,11 +902,15 @@ async function addStructure(text, name, format = 'pdb') {
       group.source = source;
       group.paletteSlot = colorSlot;
       group.id = ++groupId;
+      group.hidden = false;
+      if (group.type === 'ligand' && format === 'pdb')
+        group.originalAtoms = group.atoms.map(atom => [atom.x, atom.y, atom.z]);
       group.center = [0, 0, 0];
       for (const atom of group.atoms) {
         group.center[0] += atom.x; group.center[1] += atom.y; group.center[2] += atom.z;
       }
       group.center = group.center.map(value => value / group.atoms.length);
+      updateLocalBounds(group);
       group.trace = group.type === 'protein' && new Set(group.atoms.map(atom => atom.residue)).size >= 4;
       group.bondsByResidue = new Map();
       for (const bond of group.trace ? makeBonds(group) : []) {
@@ -882,7 +964,7 @@ function queueLoad(work) {
 function projectedBounds() {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const scale = stage.viewerControls.getCanvasScaleFactor();
-  for (const group of groups) {
+  for (const group of visibleGroups()) {
     const atoms = group.fitAtoms;
     const stride = Math.max(1, Math.ceil(atoms.length / 3000));
     const pad = (group.type === 'ligand' ? 1.6 : 0.35) / scale;
@@ -896,12 +978,12 @@ function projectedBounds() {
   return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
 }
 function fitView() {
-  if (!groups.length) return;
+  if (!visibleGroups().length) return;
   const controls = stage.viewerControls;
   const width = $('viewport').clientWidth, height = $('viewport').clientHeight;
   if (!width || !height) return;
   const min = new Vector3(Infinity, Infinity, Infinity), max = new Vector3(-Infinity, -Infinity, -Infinity);
-  for (const group of groups) {
+  for (const group of visibleGroups()) {
     const atoms = group.fitAtoms, stride = Math.max(1, Math.ceil(atoms.length / 3000));
     for (let i = 0; i < atoms.length; i += stride) {
       const point = world(group, atoms[i]);
@@ -941,11 +1023,32 @@ function recordAction(action) {
 function record(before, after, preservesInterfaces = false) {
   recordAction({ type: 'transform', before, after, preservesInterfaces });
 }
+function applyVisibility(group, state) {
+  if (!groups.includes(group)) return;
+  group.hidden = state.hidden;
+  if (state.selected && !state.hidden) selected.add(group); else selected.delete(group);
+  if (state.hidden && hovered === group) hoverGroup(null);
+  group.component.setVisibility(!state.hidden);
+  colorGroup(group);
+  renderGroups();
+  renderInterfaces(displayedPairs);
+  scheduleAnalysis();
+  updateHistoryButtons();
+}
+function toggleVisibility(group) {
+  if (loadCount || gesture || optimizationPending) return;
+  const before = { hidden: group.hidden, selected: selected.has(group) };
+  const after = { hidden: !group.hidden, selected: false };
+  applyVisibility(group, after);
+  recordAction({ type: 'visibility', group, before, after });
+}
 function updateHistoryButtons() {
   $('undo').disabled = loadCount > 0 || !!gesture || optimizationPending || historyIndex === 0;
   $('redo').disabled = loadCount > 0 || !!gesture || optimizationPending || historyIndex === history.length;
-  $('fit').disabled = $('export').disabled = loadCount > 0 || !!gesture || optimizationPending || groups.length === 0;
-  document.querySelectorAll('.group-delete').forEach(button => { button.disabled = loadCount > 0 || !!gesture || optimizationPending; });
+  $('fit').disabled = loadCount > 0 || !!gesture || optimizationPending || visibleGroups().length === 0;
+  $('export').disabled = loadCount > 0 || !!gesture || optimizationPending || groups.length === 0;
+  $('restore-pdb').disabled = loadCount > 0 || !!gesture || optimizationPending;
+  document.querySelectorAll('.group-icon').forEach(button => { button.disabled = loadCount > 0 || !!gesture || optimizationPending; });
 }
 function removeGroup(group) {
   const index = groups.indexOf(group);
@@ -964,7 +1067,7 @@ function removeGroup(group) {
 function restoreGroup(action) {
   if (groups.includes(action.group)) return;
   groups.splice(Math.min(action.index, groups.length), 0, action.group);
-  action.group.component.setVisibility(true);
+  action.group.component.setVisibility(!action.group.hidden);
   if (action.wasSelected) selected.add(action.group);
   colorGroup(action.group);
   renderGroups();
@@ -976,7 +1079,7 @@ function restore(entries, preservesInterfaces = false) {
   for (const entry of entries) applyTransform(entry.group, entry.state);
   positionHandle();
   updateOverlayPositions();
-  if (!preservesInterfaces || entries.length !== groups.length || entries.some(entry => !groups.includes(entry.group)))
+  if (!preservesInterfaces || entries.length !== visibleGroups().length || entries.some(entry => !groups.includes(entry.group)))
     scheduleAnalysis();
 }
 function restoreAtoms(changes, side) {
@@ -990,6 +1093,7 @@ function undo() {
   if (!historyIndex || loadCount || gesture || optimizationPending) return;
   const action = history[--historyIndex];
   if (action.type === 'delete') restoreGroup(action);
+  else if (action.type === 'visibility') applyVisibility(action.group, action.before);
   else if (action.type === 'atoms') restoreAtoms(action.changes, 'before');
   else restore(action.before, action.preservesInterfaces);
   updateHistoryButtons();
@@ -998,15 +1102,16 @@ function redo() {
   if (historyIndex === history.length || loadCount || gesture || optimizationPending) return;
   const action = history[historyIndex++];
   if (action.type === 'delete') Object.assign(action, removeGroup(action.group));
+  else if (action.type === 'visibility') applyVisibility(action.group, action.after);
   else if (action.type === 'atoms') restoreAtoms(action.changes, 'after');
   else restore(action.after, action.preservesInterfaces);
   updateHistoryButtons();
 }
 
-function startGesture(event, kind) {
-  if (event.button !== 0 || loadCount || optimizationPending) return;
+function beginGesture(kind, x, y, capture, pointerId) {
+  if (loadCount || optimizationPending) return false;
   const targets = activeGroups();
-  if (!targets.length) return;
+  if (!targets.length) return false;
   const pivot = selectionCentroid();
   const before = targets.map(group => ({
     group, state: transform(group),
@@ -1015,15 +1120,25 @@ function startGesture(event, kind) {
   }));
   const orientation = stage.viewerControls.rotation.clone().invert()
     .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
-  gesture = { kind, before, pivot, x: event.clientX, y: event.clientY, orientation,
-    preservesInterfaces: targets.length === groups.length, moved: false };
+  gesture = { kind, before, pivot, x, y, orientation,
+    preservesInterfaces: targets.length === visibleGroups().length, moved: false };
   updateHistoryButtons();
   document.querySelectorAll('.pair-optimize').forEach(button => { button.disabled = true; });
   hoverGroup(null);
-  event.currentTarget.setPointerCapture(event.pointerId);
+  updatePointerCursor();
+  if (capture) capture.setPointerCapture(pointerId);
+  return true;
+}
+function startGesture(event, kind) {
+  if (event.button !== 0 || !beginGesture(kind, event.clientX, event.clientY, event.currentTarget, event.pointerId)) return;
   event.preventDefault(); event.stopPropagation();
 }
 function dragGesture(event) {
+  if (!gesture && objectDragCandidate && event.pointerId === objectDragCandidate.pointerId &&
+      Math.hypot(event.clientX - objectDragCandidate.x, event.clientY - objectDragCandidate.y) >= 4) {
+    beginGesture('move', objectDragCandidate.x, objectDragCandidate.y);
+    objectDragCandidate = null;
+  }
   if (!gesture) return;
   const g = gesture, dx = event.clientX - g.x, dy = event.clientY - g.y;
   if (Math.abs(dx) + Math.abs(dy) < 1 && !g.moved) return;
@@ -1059,6 +1174,7 @@ function dragGesture(event) {
   event.preventDefault(); event.stopPropagation();
 }
 function endGesture(event) {
+  objectDragCandidate = null;
   if (!gesture) return;
   const g = gesture;
   gesture = null;
@@ -1072,10 +1188,20 @@ function endGesture(event) {
   }
   if (!g.moved || g.preservesInterfaces) renderInterfaces(displayedPairs);
   updateHistoryButtons();
+  updatePointerCursor();
   event.preventDefault(); event.stopPropagation();
 }
-$('move-handle').addEventListener('pointerdown', event => startGesture(event, 'move'));
 $('rotate-handle').addEventListener('pointerdown', event => startGesture(event, 'rotate'));
+stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
+  objectDragCandidate = null;
+  if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      loadCount || optimizationPending || !selected.size) return;
+  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
+  const group = groups.find(item => item.component === pick?.component);
+  if (group && selected.has(group))
+    objectDragCandidate = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+}, true);
 window.addEventListener('pointermove', dragGesture, true);
 window.addEventListener('pointerup', endGesture, true);
 window.addEventListener('pointercancel', endGesture, true);
@@ -1109,6 +1235,7 @@ $('pdb-id').addEventListener('keydown', event => { if (event.key === 'Enter') $(
 $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
+$('restore-pdb').addEventListener('click', restoreSelectedPdbLigands);
 function followerLigands(protein) {
   return groups.filter(group => group.type === 'ligand' && (() => {
     let owner = null, mostContacts = 0;
@@ -1146,7 +1273,7 @@ function startPairOptimization(pair, a, b) {
     return;
   }
   analysis.postMessage({ type: 'optimizePpi', revision, a: a.id, b: b.id, followers: followerLigands(b),
-    transforms: groups.map(group => ({ id: group.id, matrix: group.component.matrix.toArray(),
+    transforms: visibleGroups().map(group => ({ id: group.id, matrix: group.component.matrix.toArray(),
       rotation: group.component.quaternion.toArray() })) });
 }
 window.addEventListener('keydown', event => {
@@ -1165,7 +1292,7 @@ window.addEventListener('keydown', event => {
     if (!loadCount) fitView();
   } else if (viewerFocused && modifier && key === 'a' && !event.shiftKey && !loadCount && !gesture) {
     event.preventDefault();
-    for (const group of groups) {
+    for (const group of visibleGroups()) {
       selected.add(group);
       colorGroup(group);
     }

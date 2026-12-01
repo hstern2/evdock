@@ -26,9 +26,11 @@ Open `http://localhost:8501` on your laptop.
 ## Current workflow
 
 1. Fetch a four-character PDB ID from RCSB, or upload PDB, mmCIF, or SDF files. Fetching falls back to mmCIF when a PDB file is unavailable. Upload one molecule per SDF file; its explicit bonds are kept in the viewer.
-2. Check one or more chains or ligands, or click an object in the viewer to toggle its checkbox. One move/rotate handle appears at their combined atom centroid. The trash button beside each group removes it; Undo restores it.
-3. Drag the handle center to move the checked groups together; drag its ring to rotate them as one rigid set. Drag empty space to orbit the view. Hovering over a structure highlights its group row.
+2. Check one or more chains or ligands, or click an object in the viewer to toggle its checkbox. Double click empty viewer space to clear the selection.
+3. Drag a selected object to move the selected groups together; drag the small rotation control above them to rotate them as one rigid set. Drag empty space to orbit the view. Hovering over a structure highlights its group row. The eye icon hides or shows a group; the trash icon deletes it. When PDB ligands are selected, Restore PDB returns their original atom geometry at the current pose. These changes are undoable.
 4. Contact marks and counts update while groups move; turn on Show distances to label contact lines and clash X markers in Å. Buried area and ΔG refresh when the drag ends. Interfaces lists protein pairs; Ligand contacts lists pairs involving a ligand. Each visible pair has its own Optimize button. Undo/Redo, Fit view, and Export PDB are in the left pane.
+
+Hidden groups are omitted from interface scoring and Fit view, but remain in Export PDB.
 
 ## Keyboard shortcuts
 
@@ -40,7 +42,7 @@ Open `http://localhost:8501` on your laptop.
 | Home or Ctrl/⌘ Home | Fit all loaded groups | Focused viewer |
 | Ctrl/⌘ A | Select all groups | Focused viewer |
 
-Click the viewer to focus it. Text fields keep their normal editing shortcuts. NGL's default `i`, `k`, `p`, and `r` actions are disabled; the mouse controls are unchanged.
+Click the viewer to focus it. Text fields keep their normal editing shortcuts. NGL's default `i`, `k`, `p`, and `r` actions are disabled.
 
 The contact readout counts residue pairs with heavy atoms within 5.5 Å and severe heavy-atom overlaps. Protein–protein pairs also show approximate buried solvent-accessible area; it is omitted for pairs involving a ligand. Area uses 32 surface samples per atom, a 1.4 Å solvent probe, and simple element radii; it is a quick estimate, not a FreeSASA result. Residue sticks keep the object's trace color for carbon and use CPK element colors at heteroatoms. The contact legend stays visible while contact marks appear and disappear. Contact marks identify hydrophobic, polar, hydrogen-bond, salt-bridge, π-stacking, cation–π, metal-coordination, and clash geometry. Untyped close contacts remain in the count but have no mark. Aromatic rings are identified once when a structure loads; contact geometry is checked in the browser worker as groups move. The geometric cutoffs are informed by [PLIP's documentation](https://github.com/pharmai/plip/blob/master/DOCUMENTATION.md), but this is a lightweight classifier, not a PLIP run. Hydrogen-bond and salt-bridge marks are candidates because protonation and complete interaction geometry are not evaluated.
 
