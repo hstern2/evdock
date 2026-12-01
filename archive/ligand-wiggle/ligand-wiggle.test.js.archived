@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wiggleLigand } from '../src/ligand-wiggle.js';
+import { wiggleLigand } from './ligand-wiggle.js';
 
 const distance = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
 const random = () => {

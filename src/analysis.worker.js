@@ -1,7 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { optimizeLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
-import { wiggleLigand } from './ligand-wiggle.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -351,13 +350,12 @@ self.onmessage = event => {
       pairCache.clear();
     }
   }
-  if (message.type === 'optimizeLigand' || message.type === 'wiggleLigand') {
+  if (message.type === 'optimizeLigand') {
     const environment = message.transforms.flatMap(item => {
       const group = groups.get(item.id);
       return group && item.id !== message.id ? worldPoints(group, item.matrix).map(atom => ({ ...atom, groupId: item.id })) : [];
     });
-    const result = message.type === 'wiggleLigand' ? wiggleLigand(message.atoms, message.bonds, environment) :
-      optimizeLigand(message.atoms, message.bonds, environment, message.targetId);
+    const result = optimizeLigand(message.atoms, message.bonds, environment, message.targetId);
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
@@ -365,7 +363,8 @@ self.onmessage = event => {
       const group = groups.get(item.id);
       return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
     });
-    const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element, environment, message.order);
+    const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element,
+      environment, message.order, message.preferred);
     self.postMessage({ type: 'addLigandAtom', revision: message.revision, id: message.id, position });
   }
   if (message.type === 'closeRing') {

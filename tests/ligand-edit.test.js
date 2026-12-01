@@ -14,6 +14,15 @@ test('added atom follows bond and angle terms with existing atoms fixed', () => 
   assert.deepEqual(atoms[1], atom(1.54, 0, 0));
 });
 
+test('a drawn molecule can grow from its first atom', () => {
+  const point = addAtomPosition([atom(0, 0, 0)], [], 0, 'N');
+  assert.ok(point.every(Number.isFinite));
+  assert.ok(Math.abs(Math.hypot(...point) - 1.48) < 0.03);
+  const guided = addAtomPosition([atom(0, 0, 0)], [], 0, 'N', [], 1, [0, 1, 0]);
+  assert.ok(guided[1] > 1.4);
+  assert.ok(Math.abs(Math.hypot(...guided) - 1.48) < 0.03);
+});
+
 test('fixed surroundings steer the new atom away from a crowded direction', () => {
   const atoms = [atom(0, 0, 0), atom(1.54, 0, 0)];
   const point = addAtomPosition(atoms, [[0, 1, 1]], 1, 'C', [atom(2.05, 1.45, 0)]);

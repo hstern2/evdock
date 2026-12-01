@@ -161,7 +161,7 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
   return atoms.map((_, i) => [coords[3 * i], coords[3 * i + 1], coords[3 * i + 2]]);
 }
 
-export function addAtomPosition(atoms, bonds, anchor, element, environment = [], order = 1) {
+export function addAtomPosition(atoms, bonds, anchor, element, environment = [], order = 1, preferred = null) {
   if (!atoms[anchor] || !covalent[element] || !canGrow(atoms, bonds, anchor, order, element)) return null;
   const origin = xyz(atoms[anchor]);
   const neighbors = bonds.flatMap(([a, b, order = 1]) => a === anchor ? [{ index: b, order }] :
@@ -201,11 +201,11 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
     return { energy, gradient };
   }
   let best = null;
-  for (let seed = -1; seed < 64; seed++) {
+  for (let seed = preferred ? -2 : neighbors.length === 1 ? -1 : 0; seed < 64; seed++) {
     const z = 1 - 2 * (seed + 0.5) / 64;
     const turn = seed * Math.PI * (3 - Math.sqrt(5));
     const r = Math.sqrt(1 - z * z);
-    const direction = seed === -1 && neighbors.length === 1 ?
+    const direction = seed === -2 ? preferred : seed === -1 && neighbors.length === 1 ?
       origin.map((value, axis) => (value - xyz(atoms[neighbors[0].index])[axis]) /
         Math.max(1e-6, length(origin, xyz(atoms[neighbors[0].index])))) :
       [r * Math.cos(turn), r * Math.sin(turn), z];
@@ -223,7 +223,11 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
       if (!next) break;
       point = next.point; state = next.score;
     }
-    if (!best || state.energy < best.energy - 1e-6) best = { point, energy: state.energy };
+    const delta = point.map((value, axis) => value - origin[axis]);
+    const distance = Math.hypot(...delta);
+    const alignment = preferred ? delta.reduce((sum, value, axis) => sum + value * preferred[axis], 0) / distance : 0;
+    const score = state.energy + (preferred ? 2 * (1 - alignment) : 0);
+    if (!best || score < best.score - 1e-6) best = { point, score };
   }
   return best?.point || null;
 }
