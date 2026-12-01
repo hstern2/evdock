@@ -37,13 +37,10 @@ stage.mouseControls.remove('drag-ctrl-shift-right');
 stage.mouseControls.add('clickPick-left', (_stage, pick) => {
   if (gesture || loadCount || optimizationPending) return;
   const group = groups.find(item => item.component === pick?.component);
-  if (!group) return;
+  if (!group) { clearSelection(); return; }
   if (selected.has(group)) selected.delete(group); else selected.add(group);
   colorGroup(group);
   renderGroups();
-});
-stage.mouseControls.add('doubleClick-left', (_stage, x, y) => {
-  if (!loadCount && !optimizationPending && !stage.pickingControls.pick(x, y)?.component) clearSelection();
 });
 stage.mouseControls.remove('drag-left');
 stage.mouseControls.add('drag-left', (viewer, dx, dy) => {
