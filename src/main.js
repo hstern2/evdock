@@ -8,6 +8,7 @@ import './style.css';
 document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
   '<h1>EvDock</h1>',
+  '<section class="tool-modes" role="group" aria-label="Tool"><button id="move-mode" class="active" aria-pressed="true" title="Move objects or the view">Move</button><button id="edit-mode" aria-pressed="false" title="Edit a ligand or draw a molecule">Edit</button></section>',
   '<section><h2>Structures</h2>',
   '<div class="load-row"><input id="fetch-input" aria-label="PDB ID, protein or molecule name, CID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES" placeholder="PDB ID, name, CID or SMILES"><button id="fetch">Fetch</button></div>',
   '<div id="search-results" hidden></div>',
@@ -16,13 +17,13 @@ document.getElementById('app').innerHTML = [
   '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
   '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div>',
   '<div id="ligand-actions" hidden><button id="restore-pdb" title="Restore selected ligands to their PDB geometry at the current pose" hidden>Restore PDB</button></div></section>',
-  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Draw</strong><button id="done-edit">Done</button></div><label class="name-row" id="name-row" hidden>Name<input id="molecule-name" type="text" maxlength="80" aria-label="Molecule name"></label><div class="edit-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button></div></div><div class="edit-row"><button id="erase-atom" title="Click a terminal ligand atom to remove it. Undo restores it.">Erase atom</button><button id="save-sdf" title="Save the edited ligand with its bond orders">Save SDF</button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
+  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Draw</strong></div><label class="name-row" id="name-row" hidden>Name<input id="molecule-name" type="text" maxlength="80" aria-label="Molecule name"></label><div class="edit-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button></div></div><div class="edit-row"><button id="erase-atom" title="Click a terminal ligand atom to remove it. Undo restores it.">Erase atom</button><button id="save-sdf" title="Save the edited ligand with its bond orders">Save SDF</button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
   '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
   '<section id="ligand-section" hidden><h2>Ligand contacts</h2><div id="ligand-contacts"></div></section>',
   '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
-  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Double-click ligand: edit · Double-click empty space: draw · Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="draw-preview" hidden></div></main></div>'
+  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left or middle drag: rotate · Right drag or Shift + left drag: translate · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="draw-preview" hidden></div></main></div>'
 ].join('');
 
 const $ = id => document.getElementById(id);
@@ -45,8 +46,10 @@ stage.mouseControls.add('clickPick-left', (_stage, pick) => {
     if (bond) { void cycleLigandBond(editGroup, bond[0], bond[1]); return; }
   }
   const group = groups.find(item => item.component === pick?.component);
-  if (drawMode && !group) return;
-  if (drawMode) stopEditing(false);
+  if (drawMode) {
+    if (group?.type === 'ligand') startEditing(group);
+    return;
+  }
   if (editGroup && group === editGroup) {
     const atom = pick.atom || pick.closestBondAtom;
     if (Number.isInteger(atom?.index)) {
@@ -56,11 +59,13 @@ stage.mouseControls.add('clickPick-left', (_stage, pick) => {
     }
     return;
   }
-  if (editGroup) stopEditing();
+  if (editGroup) {
+    if (group?.type === 'ligand') startEditing(group);
+    return;
+  }
   if (!group) { clearSelection(); return; }
-  if (selected.has(group)) selected.delete(group); else selected.add(group);
-  colorGroup(group);
-  renderGroups();
+  if (pointerState.shift) toggleSelection(group);
+  else selectOnly(group);
 });
 stage.viewer.renderer.domElement.addEventListener('dblclick', event => {
   if (event.button !== 0 || editGroup || drawMode) return;
@@ -74,7 +79,7 @@ stage.viewer.renderer.domElement.addEventListener('dblclick', event => {
 });
 stage.mouseControls.remove('drag-left');
 stage.mouseControls.add('drag-left', (viewer, dx, dy) => {
-  if (!objectDragCandidate && !gesture && !drawCandidate) viewer.trackballControls.rotate(dx, dy);
+  if (!editGroup && !drawMode && !objectDragCandidate && !gesture) viewer.trackballControls.rotate(dx, dy);
 });
 stage.mouseControls.add('drag-middle', (viewer, dx, dy) => {
   if (!objectDragCandidate && !gesture) viewer.trackballControls.rotate(dx, dy);
@@ -102,6 +107,19 @@ function clearSelection() {
   const previous = [...selected];
   selected.clear();
   for (const group of previous) colorGroup(group);
+  renderGroups();
+}
+function selectOnly(group) {
+  if (selected.size === 1 && selected.has(group)) return;
+  const previous = [...selected];
+  selected.clear();
+  selected.add(group);
+  for (const item of new Set([...previous, group])) colorGroup(item);
+  renderGroups();
+}
+function toggleSelection(group) {
+  if (selected.has(group)) selected.delete(group); else selected.add(group);
+  colorGroup(group);
   renderGroups();
 }
 const analysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
@@ -221,8 +239,8 @@ function updatePointerCursor() {
   if (gesture) { canvas.style.cursor = gesture.kind === 'move' ? 'move' : 'grabbing'; return; }
   if (drawCandidate) { canvas.style.cursor = 'crosshair'; return; }
   if (pointerState.shift || pointerState.buttons & 2) { canvas.style.cursor = 'move'; return; }
-  if (drawMode) { canvas.style.cursor = 'crosshair'; return; }
-  if (pointerState.buttons & 5 && (!editGroup || hovered !== editGroup)) {
+  if (drawMode) { canvas.style.cursor = hovered?.type === 'ligand' ? 'pointer' : 'crosshair'; return; }
+  if (pointerState.buttons & 4 || pointerState.buttons & 1 && !editGroup) {
     canvas.style.cursor = 'grabbing'; return;
   }
   if (editGroup && hovered === editGroup) {
@@ -231,7 +249,7 @@ function updatePointerCursor() {
     canvas.style.cursor = point && nearbyLigandBond(editGroup, point.x, point.y) ? 'pointer' : 'copy';
     return;
   }
-  canvas.style.cursor = 'grab';
+  canvas.style.cursor = editGroup ? 'crosshair' : 'grab';
 }
 function hoverGroup(group) {
   if (hovered === group) return;
@@ -1232,12 +1250,17 @@ function selectionCentroid() {
   return count ? total.divideScalar(count) : null;
 }
 function renderGroups() {
-  if (editGroup && (activeGroups().length !== 1 || !selected.has(editGroup))) stopEditing(false);
-  if (drawMode && selected.size) stopEditing(false);
+  if (editGroup && (!groups.includes(editGroup) || editGroup.hidden)) stopEditing(false);
+  const editing = !!editGroup || drawMode;
+  for (const [id, active] of [['move-mode', !editing], ['edit-mode', editing]]) {
+    $(id).classList.toggle('active', active);
+    $(id).setAttribute('aria-pressed', String(active));
+  }
   $('groups').replaceChildren();
   for (const group of groups) {
     const row = document.createElement('div');
     row.className = 'group' + (selected.has(group) ? ' selected' : '') + (group.hidden ? ' is-hidden' : '');
+    row.dataset.type = group.type;
     row.classList.toggle('hovered', hovered === group);
     row.addEventListener('mouseenter', () => { if (!group.hidden) hoverGroup(group); });
     row.addEventListener('mouseleave', () => hoverGroup(null));
@@ -1246,7 +1269,7 @@ function renderGroups() {
     check.type = 'checkbox';
     check.setAttribute('aria-label', 'Select ' + group.sourceName + ' ' + group.name);
     check.checked = selected.has(group);
-    check.disabled = group.hidden || loadCount > 0 || !!gesture || optimizationPending;
+    check.disabled = editing || group.hidden || loadCount > 0 || !!gesture || optimizationPending;
     check.addEventListener('change', () => {
       if (loadCount || gesture || optimizationPending) { check.checked = selected.has(group); return; }
       if (check.checked) selected.add(group); else selected.delete(group);
@@ -1259,12 +1282,16 @@ function renderGroups() {
     const label = document.createElement('button');
     label.className = 'group-label';
     label.textContent = groupLabel(group);
-    label.disabled = group.hidden || loadCount > 0 || !!gesture || optimizationPending;
-    label.addEventListener('click', () => {
+    label.disabled = group.hidden || editing && group.type !== 'ligand' || loadCount > 0 ||
+      !!gesture || optimizationPending;
+    label.addEventListener('click', event => {
       if (loadCount || gesture || optimizationPending) return;
-      if (selected.has(group)) selected.delete(group); else selected.add(group);
-      colorGroup(group);
-      renderGroups();
+      if (editGroup || drawMode) {
+        if (group.type === 'ligand') startEditing(group);
+        return;
+      }
+      if (event.shiftKey) toggleSelection(group);
+      else selectOnly(group);
     });
     const rename = document.createElement('button');
     rename.className = 'group-icon group-rename-button';
@@ -1329,9 +1356,9 @@ function renderGroups() {
   $('edit-title').textContent = editGroup ? 'Edit ligand' : 'Draw molecule';
   $('name-row').hidden = !editGroup;
   if (editGroup && document.activeElement !== $('molecule-name')) $('molecule-name').value = editGroup.name;
-  $('viewport').title = editGroup ? 'Drag from an atom to draw · middle drag rotates · right drag moves' :
-    drawMode ? 'Click the canvas to place the first atom' :
-      'Double-click ligand: edit · Double-click empty space: draw · Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom';
+  $('viewport').title = editGroup ? 'Drag from an atom to draw or join atoms · Click a bond to change order · Middle drag rotates the view' :
+    drawMode ? 'Click empty space to place an atom · Click a ligand to edit it' :
+      'Drag an object or empty space to rotate · Right drag or Shift + left drag to translate · Wheel to zoom';
   document.querySelectorAll('[data-element]').forEach(button =>
     button.classList.toggle('active', editMode === 'add' && !editFragment && button.dataset.element === editElement));
   document.querySelectorAll('[data-fragment]').forEach(button => {
@@ -1553,14 +1580,19 @@ function updateHistoryButtons() {
   $('fit').disabled = locked || visibleGroups().length === 0;
   $('export').disabled = locked || groups.length === 0;
   $('restore-pdb').disabled = locked;
-  $('done-edit').disabled = locked;
+  $('move-mode').disabled = locked;
+  $('edit-mode').disabled = locked;
   $('molecule-name').disabled = locked;
   document.querySelectorAll('[data-element]').forEach(button => { button.disabled = locked; });
   document.querySelectorAll('[data-fragment]').forEach(button => { button.disabled = locked || drawMode; });
   $('erase-atom').disabled = locked || drawMode;
   $('save-sdf').disabled = locked || drawMode;
+  const editing = !!editGroup || drawMode;
   document.querySelectorAll('.group-icon, .group-label, .group input').forEach(button => {
-    button.disabled = locked || !button.classList.contains('group-icon') && button.closest('.group').classList.contains('is-hidden');
+    const row = button.closest('.group');
+    const inactive = row.classList.contains('is-hidden') || editing &&
+      (button.matches('input[type=checkbox]') || button.classList.contains('group-label') && row.dataset.type === 'protein');
+    button.disabled = locked || !button.classList.contains('group-icon') && inactive;
   });
 }
 function removeGroup(group) {
@@ -1648,7 +1680,7 @@ function redo() {
   updateHistoryButtons();
 }
 
-function beginGesture(kind, x, y, capture, pointerId) {
+function beginGesture(kind, x, y) {
   if (loadCount || optimizationPending || editGroup) return false;
   const targets = activeGroups();
   if (!targets.length) return false;
@@ -1666,12 +1698,12 @@ function beginGesture(kind, x, y, capture, pointerId) {
   document.querySelectorAll('.pair-optimize').forEach(button => { button.disabled = true; });
   hoverGroup(null);
   updatePointerCursor();
-  if (capture) capture.setPointerCapture(pointerId);
   return true;
 }
 function dragGesture(event) {
   if (!gesture && objectDragCandidate && event.pointerId === objectDragCandidate.pointerId &&
       Math.hypot(event.clientX - objectDragCandidate.x, event.clientY - objectDragCandidate.y) >= 4) {
+    if (!selected.has(objectDragCandidate.group)) selectOnly(objectDragCandidate.group);
     beginGesture(objectDragCandidate.kind, objectDragCandidate.x, objectDragCandidate.y);
     objectDragCandidate = null;
   }
@@ -1775,12 +1807,12 @@ stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
   const kind = event.button === 2 || event.button === 0 && event.shiftKey ? 'move' :
     event.button === 0 || event.button === 1 ? 'rotate' : null;
   if (!kind || event.altKey || event.ctrlKey || event.metaKey ||
-      loadCount || optimizationPending || editGroup || !selected.size) return;
+      loadCount || optimizationPending || editGroup || drawMode) return;
   const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
   const group = groups.find(item => item.component === pick?.component);
-  if (group && selected.has(group))
-    objectDragCandidate = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind };
+  if (group && !group.hidden)
+    objectDragCandidate = { group, x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind };
 }, true);
 window.addEventListener('pointermove', event => {
   const candidate = drawCandidate;
@@ -1977,7 +2009,13 @@ $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('restore-pdb').addEventListener('click', restoreSelectedPdbLigands);
-$('done-edit').addEventListener('click', () => stopEditing());
+$('move-mode').addEventListener('click', () => stopEditing());
+$('edit-mode').addEventListener('click', () => {
+  if (editGroup || drawMode) return;
+  const ligands = activeGroups().filter(group => group.type === 'ligand');
+  if (ligands.length === 1) startEditing(ligands[0]);
+  else startDrawing();
+});
 $('molecule-name').addEventListener('change', event => {
   if (!editGroup || !renameGroup(editGroup, event.target.value)) event.target.value = editGroup?.name || '';
 });
@@ -2073,7 +2111,8 @@ window.addEventListener('keydown', event => {
   } else if (viewerFocused && key === 'home' && !event.shiftKey) {
     event.preventDefault();
     if (!loadCount) fitView();
-  } else if (viewerFocused && modifier && key === 'a' && !event.shiftKey && !loadCount && !gesture && !optimizationPending) {
+  } else if (viewerFocused && modifier && key === 'a' && !event.shiftKey && !editGroup && !drawMode &&
+      !loadCount && !gesture && !optimizationPending) {
     event.preventDefault();
     for (const group of visibleGroups()) {
       selected.add(group);
