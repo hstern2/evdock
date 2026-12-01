@@ -9,7 +9,7 @@ document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
   '<h1>EvDock</h1>',
   '<section><h2>Structures</h2>',
-  '<div class="load-row"><input id="fetch-input" aria-label="PDB ID, protein or molecule name" title="PDB ID, protein or molecule name, PubChem CID, or SMILES" placeholder="PDB ID, protein or molecule name"><button id="fetch">Fetch</button></div>',
+  '<div class="load-row"><input id="fetch-input" aria-label="PDB ID, protein or molecule name, CID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES" placeholder="PDB ID, name, CID or SMILES"><button id="fetch">Fetch</button></div>',
   '<div id="search-results" hidden></div>',
   '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
@@ -23,9 +23,7 @@ document.getElementById('app').innerHTML = [
   '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
-  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="gizmo" hidden>',
-  '<button id="rotate-handle" title="Rotate selected groups" aria-label="Rotate selected groups"><svg viewBox="0 0 68 68" aria-hidden="true"><g class="ring-back"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/></g><g class="ring-front"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/><path d="M57 28 L63 34 L57 40 M28 10 L34 4 L40 10"/></g></svg></button>',
-  '</div></main></div>'
+  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div></main></div>'
 ].join('');
 
 const $ = id => document.getElementById(id);
@@ -37,6 +35,8 @@ stage.mouseControls.remove('clickPick-*');
 stage.mouseControls.remove('hoverPick');
 stage.mouseControls.remove('drag-ctrl-shift-left');
 stage.mouseControls.remove('drag-ctrl-shift-right');
+stage.mouseControls.remove('drag-shift-left');
+stage.mouseControls.remove('drag-right');
 stage.mouseControls.add('clickPick-left', (_stage, pick) => {
   if (gesture || loadCount || optimizationPending) return;
   const group = groups.find(item => item.component === pick?.component);
@@ -55,6 +55,13 @@ stage.mouseControls.remove('drag-left');
 stage.mouseControls.add('drag-left', (viewer, dx, dy) => {
   if (!objectDragCandidate && !gesture) viewer.trackballControls.rotate(dx, dy);
 });
+stage.mouseControls.add('drag-right', (viewer, dx, dy) => {
+  if (!objectDragCandidate && !gesture) viewer.trackballControls.pan(dx, dy);
+});
+stage.mouseControls.add('drag-shift-left', (viewer, dx, dy) => {
+  if (!objectDragCandidate && !gesture) viewer.trackballControls.pan(dx, dy);
+});
+stage.viewer.renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
 
 const groups = [];
 const selected = new Set();
@@ -188,8 +195,8 @@ function fitFrame() {
 }
 fitFrame();
 try { window.parent.addEventListener('resize', fitFrame); } catch {}
-new ResizeObserver(() => { stage.handleResize(); positionHandle(); positionClashMarkers(); positionDistanceLabels(); }).observe(document.body);
-stage.viewerControls.signals.changed.add(() => { positionHandle(); positionClashMarkers(); positionDistanceLabels(); });
+new ResizeObserver(() => { stage.handleResize(); positionClashMarkers(); positionDistanceLabels(); }).observe(document.body);
+stage.viewerControls.signals.changed.add(() => { positionClashMarkers(); positionDistanceLabels(); });
 
 function status(message) { $('status').textContent = message; }
 function element(line) {
@@ -855,7 +862,6 @@ function handleAnalysisMessage(event) {
       const before = atomSnapshot(group);
       applyAtomSnapshot(group, ligandWorldSnapshot(data.result.positions));
       ligandOptimization.changes.push({ group, before, after: atomSnapshot(group) });
-      positionHandle();
     }
     nextLigandOptimization();
   }
@@ -889,7 +895,6 @@ function handleAnalysisMessage(event) {
       group.component.updateMatrix();
       after.push({ group, state: transform(group) });
     }
-    positionHandle();
     updateOverlayPositions();
     if (before.length) record(before, after);
     finishOptimization(before.length > 0);
@@ -936,27 +941,6 @@ function selectionCentroid() {
     count += atoms.length;
   }
   return count ? total.divideScalar(count) : null;
-}
-function positionHandle() {
-  const pivot = selectionCentroid();
-  const gizmo = $('gizmo');
-  if (!pivot || editGroup) { gizmo.hidden = true; return; }
-  const point = stage.viewerControls.getPositionOnCanvas(pivot);
-  const width = $('viewport').clientWidth, height = $('viewport').clientHeight;
-  const pivotY = height - point.y;
-  gizmo.hidden = point.x < 0 || point.x > width || pivotY < 0 || pivotY > height;
-  if (gizmo.hidden) return;
-  let top = height;
-  for (const group of activeGroups()) {
-    const { min, max } = group.localBounds;
-    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) {
-      const corner = new Vector3(x, y, z).applyMatrix4(group.component.matrix);
-      const projected = stage.viewerControls.getPositionOnCanvas(corner);
-      top = Math.min(top, height - projected.y);
-    }
-  }
-  gizmo.style.left = Math.max(18, Math.min(width - 18, point.x)) + 'px';
-  gizmo.style.top = Math.max(18, Math.min(height - 18, top - 22)) + 'px';
 }
 function renderGroups() {
   if (editGroup && (activeGroups().length !== 1 || !selected.has(editGroup))) editGroup = null;
@@ -1019,7 +1003,6 @@ function renderGroups() {
     row.append(remove);
     $('groups').append(row);
   }
-  positionHandle();
   updatePointerCursor();
   const targets = activeGroups();
   $('edit-ligand').hidden = targets.length !== 1 || targets[0].type !== 'ligand';
@@ -1202,7 +1185,6 @@ function fitView() {
     controls.translate(new Vector3(1, 0, 0).applyQuaternion(orientation).multiplyScalar(dx * scale)
       .add(new Vector3(0, 1, 0).applyQuaternion(orientation).multiplyScalar(dy * scale)));
   }
-  positionHandle();
 }
 function recordAction(action) {
   history.splice(historyIndex);
@@ -1273,14 +1255,12 @@ function restoreGroup(action) {
 }
 function restore(entries, preservesInterfaces = false) {
   for (const entry of entries) applyTransform(entry.group, entry.state);
-  positionHandle();
   updateOverlayPositions();
   if (!preservesInterfaces || entries.length !== visibleGroups().length || entries.some(entry => !groups.includes(entry.group)))
     scheduleAnalysis();
 }
 function restoreAtoms(changes, side) {
   for (const entry of changes) applyAtomSnapshot(entry.group, entry[side]);
-  positionHandle();
   displayedPairs = [];
   renderInterfaces(displayedPairs);
   scoreBoth();
@@ -1342,14 +1322,10 @@ function beginGesture(kind, x, y, capture, pointerId) {
   if (capture) capture.setPointerCapture(pointerId);
   return true;
 }
-function startGesture(event, kind) {
-  if (event.button !== 0 || !beginGesture(kind, event.clientX, event.clientY, event.currentTarget, event.pointerId)) return;
-  event.preventDefault(); event.stopPropagation();
-}
 function dragGesture(event) {
   if (!gesture && objectDragCandidate && event.pointerId === objectDragCandidate.pointerId &&
       Math.hypot(event.clientX - objectDragCandidate.x, event.clientY - objectDragCandidate.y) >= 4) {
-    beginGesture('move', objectDragCandidate.x, objectDragCandidate.y);
+    beginGesture(objectDragCandidate.kind, objectDragCandidate.x, objectDragCandidate.y);
     objectDragCandidate = null;
   }
   if (!gesture) return;
@@ -1378,7 +1354,6 @@ function dragGesture(event) {
       applyTransform(entry.group, { position: position.toArray(), rotation: rotation.toArray() });
     }
   }
-  positionHandle();
   updateOverlayPositions();
   if (!g.preservesInterfaces) {
     scheduleAnalysis(16, true);
@@ -1404,16 +1379,17 @@ function endGesture(event) {
   updatePointerCursor();
   event.preventDefault(); event.stopPropagation();
 }
-$('rotate-handle').addEventListener('pointerdown', event => startGesture(event, 'rotate'));
 stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
   objectDragCandidate = null;
-  if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+  const kind = event.button === 2 || event.button === 0 && event.shiftKey ? 'move' :
+    event.button === 0 ? 'rotate' : null;
+  if (!kind || event.altKey || event.ctrlKey || event.metaKey ||
       loadCount || optimizationPending || editGroup || !selected.size) return;
   const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
   const group = groups.find(item => item.component === pick?.component);
   if (group && selected.has(group))
-    objectDragCandidate = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    objectDragCandidate = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind };
 }, true);
 window.addEventListener('pointermove', dragGesture, true);
 window.addEventListener('pointerup', endGesture, true);
