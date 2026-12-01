@@ -23,9 +23,10 @@ button:disabled:hover { background: white; }
 .group input { margin: 0; accent-color: #d77818; }
 .group-label { flex: 1; min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; border: 0; background: none; }
 .group-label:hover { background: none; color: #11649c; }
+.group-rename { flex: 1; min-width: 0; height: 24px; padding: 2px 4px; border: 1px solid #7ba7c0; border-radius: 3px; font: inherit; }
 .group-icon { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
 .group-icon svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.group-visibility:hover, .group-visibility:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
+.group-rename-button:hover, .group-rename-button:focus-visible, .group-visibility:hover, .group-visibility:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
 .group-delete:hover, .group-delete:focus-visible { background: #fde9e6; color: #b74337; outline: none; }
 .badge { width: 16px; height: 16px; flex: none; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
 .badge.ligand { background: #ae7b41; }

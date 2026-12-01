@@ -186,6 +186,16 @@ function groupLabel(group) {
   return group.name === group.sourceName || group.sourceName.startsWith(group.name + ' ') ?
     group.sourceName : `${group.sourceName} · ${group.name}`;
 }
+function renameGroup(group, name) {
+  name = name.trim();
+  if (!name || name === group.name) return false;
+  const before = group.name, beforeRenamed = !!group.renamed;
+  group.name = name;
+  group.renamed = true;
+  recordAction({ type: 'rename', group, before, beforeRenamed, after: name });
+  renderGroups();
+  return true;
+}
 function stickColor(group, element) {
   return new Color(heteroColors[element] || groupColor(group)).convertLinearToSRGB();
 }
@@ -1253,6 +1263,34 @@ function renderGroups() {
       colorGroup(group);
       renderGroups();
     });
+    const rename = document.createElement('button');
+    rename.className = 'group-icon group-rename-button';
+    rename.type = 'button';
+    rename.title = 'Rename ' + group.name;
+    rename.setAttribute('aria-label', rename.title);
+    rename.disabled = loadCount > 0 || !!gesture || optimizationPending;
+    rename.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17h4l10-10-4-4L3 13v4ZM11 5l4 4"/></svg>';
+    rename.addEventListener('click', () => {
+      if (loadCount || gesture || optimizationPending) return;
+      const input = document.createElement('input');
+      input.className = 'group-rename';
+      input.type = 'text';
+      input.maxLength = 80;
+      input.value = group.name;
+      input.setAttribute('aria-label', 'Rename ' + group.name);
+      label.replaceWith(input);
+      input.focus();
+      input.select();
+      let canceled = false;
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') input.blur();
+        else if (event.key === 'Escape') { canceled = true; input.blur(); }
+      });
+      input.addEventListener('blur', () => {
+        if (!canceled && renameGroup(group, input.value)) return;
+        renderGroups();
+      }, { once: true });
+    });
     const visibility = document.createElement('button');
     visibility.className = 'group-icon group-visibility';
     visibility.type = 'button';
@@ -1264,7 +1302,7 @@ function renderGroups() {
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M8.6 5.2A8.4 8.4 0 0 1 10 5c4.6 0 7.5 5 7.5 5a11.4 11.4 0 0 1-2.1 2.6M5.5 6.5C3.6 8 2.5 10 2.5 10S5.4 15 10 15c.9 0 1.7-.2 2.5-.5"/></svg>' :
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10S5.4 5 10 5s7.5 5 7.5 5-2.9 5-7.5 5-7.5-5-7.5-5Z"/><circle cx="10" cy="10" r="2.2"/></svg>';
     visibility.addEventListener('click', () => toggleVisibility(group));
-    row.append(check, badge, label, visibility);
+    row.append(check, badge, label, rename, visibility);
     const remove = document.createElement('button');
     remove.className = 'group-icon group-delete';
     remove.type = 'button';
@@ -1905,13 +1943,7 @@ $('redo').addEventListener('click', redo);
 $('restore-pdb').addEventListener('click', restoreSelectedPdbLigands);
 $('done-edit').addEventListener('click', () => stopEditing());
 $('molecule-name').addEventListener('change', event => {
-  const group = editGroup, name = event.target.value.trim();
-  if (!group || !name || name === group.name) { event.target.value = group?.name || ''; return; }
-  const before = group.name, beforeRenamed = !!group.renamed;
-  group.name = name;
-  group.renamed = true;
-  recordAction({ type: 'rename', group, before, beforeRenamed, after: name });
-  renderGroups();
+  if (!editGroup || !renameGroup(editGroup, event.target.value)) event.target.value = editGroup?.name || '';
 });
 $('molecule-name').addEventListener('keydown', event => {
   if (event.key === 'Enter') event.target.blur();
