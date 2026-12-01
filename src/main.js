@@ -147,6 +147,7 @@ let sourceCount = 0;
 let loadCount = 0;
 let loadQueue = Promise.resolve();
 let gesture = null;
+const pointerState = { shift: false, buttons: 0, point: null };
 let objectDragCandidate = null;
 let drawCandidate = null;
 let hovered = null;
@@ -216,8 +217,21 @@ function colorGroup(group) {
   stage.viewer.requestRender();
 }
 function updatePointerCursor() {
-  stage.viewer.renderer.domElement.style.cursor = gesture ? 'grabbing' : editGroup || drawMode ? 'crosshair' :
-    hovered && selected.has(hovered) ? 'move' : 'grab';
+  const canvas = stage.viewer.renderer.domElement;
+  if (gesture) { canvas.style.cursor = gesture.kind === 'move' ? 'move' : 'grabbing'; return; }
+  if (drawCandidate) { canvas.style.cursor = 'crosshair'; return; }
+  if (pointerState.shift || pointerState.buttons & 2) { canvas.style.cursor = 'move'; return; }
+  if (drawMode) { canvas.style.cursor = 'crosshair'; return; }
+  if (pointerState.buttons & 5 && (!editGroup || hovered !== editGroup)) {
+    canvas.style.cursor = 'grabbing'; return;
+  }
+  if (editGroup && hovered === editGroup) {
+    if (editMode === 'erase') { canvas.style.cursor = 'pointer'; return; }
+    const point = pointerState.point;
+    canvas.style.cursor = point && nearbyLigandBond(editGroup, point.x, point.y) ? 'pointer' : 'copy';
+    return;
+  }
+  canvas.style.cursor = 'grab';
 }
 function hoverGroup(group) {
   if (hovered === group) return;
@@ -231,7 +245,11 @@ function hoverGroup(group) {
   updatePointerCursor();
 }
 stage.signals.hovered.add(pick => {
-  if (!gesture) hoverGroup(groups.find(group => group.component === pick?.component) || null);
+  if (!gesture) {
+    const group = groups.find(item => item.component === pick?.component) || null;
+    if (group === hovered) updatePointerCursor();
+    else hoverGroup(group);
+  }
 });
 
 function sendToStreamlit(type, data) {
@@ -708,26 +726,8 @@ async function completeRing(data) {
   if (!pendingRing || data.revision !== pendingRing.revision || data.id !== pendingRing.group.id) return;
   const { group, before, heavy, start, end, order } = pendingRing;
   pendingRing = null;
-  try {
-    if (!Array.isArray(data.positions) || data.positions.length !== heavy.atoms.length ||
-        !data.positions.every(point => point.length === 3 && point.every(Number.isFinite)))
-      throw new Error('Ring geometry could not be relaxed.');
-    const inverse = group.component.matrix.clone().invert();
-    const atoms = heavy.atoms.map((atom, i) => {
-      const point = new Vector3(...data.positions[i]).applyMatrix4(inverse).add(new Vector3(...group.center));
-      return { ...atom, x: point.x, y: point.y, z: point.z };
-    });
-    const after = { ...before, atoms, lines: heavy.lines,
-      bonds: [...heavy.bonds, [start, end, order]], originalAtoms: null };
-    await applyLigandGraph(group, after);
-    recordAction({ type: 'ligandGraph', group, before, after });
-    scoreBoth();
-  } catch (error) { status(error.message); }
-  finally {
-    optimizationPending = false;
-    updateHistoryButtons();
-    renderGroups();
-  }
+  await completeBondGeometry(data, { group, before, heavy },
+    [...heavy.bonds, [start, end, order]], 'Ring geometry could not be relaxed.');
 }
 function cycleLigandBond(group, firstPickedIndex, secondPickedIndex) {
   if (optimizationPending || loadCount || gesture || group !== editGroup) return;
@@ -767,17 +767,21 @@ async function completeBondOrder(data) {
   if (!pendingBond || data.revision !== pendingBond.revision || data.id !== pendingBond.group.id) return;
   const { group, before, heavy, bondIndex, order } = pendingBond;
   pendingBond = null;
+  await completeBondGeometry(data, { group, before, heavy },
+    heavy.bonds.map((bond, i) => i === bondIndex ? [bond[0], bond[1], order] : bond),
+    'Bond geometry could not be relaxed.');
+}
+async function completeBondGeometry(data, { group, before, heavy }, bonds, errorMessage) {
   try {
     if (!Array.isArray(data.positions) || data.positions.length !== heavy.atoms.length ||
         !data.positions.every(point => point.length === 3 && point.every(Number.isFinite)))
-      throw new Error('Bond geometry could not be relaxed.');
+      throw new Error(errorMessage);
     const inverse = group.component.matrix.clone().invert();
     const atoms = heavy.atoms.map((atom, i) => {
       const point = new Vector3(...data.positions[i]).applyMatrix4(inverse).add(new Vector3(...group.center));
       return { ...atom, x: point.x, y: point.y, z: point.z };
     });
-    const after = { ...before, atoms, lines: heavy.lines,
-      bonds: heavy.bonds.map((bond, i) => i === bondIndex ? [bond[0], bond[1], order] : bond), originalAtoms: null };
+    const after = { ...before, atoms, lines: heavy.lines, bonds, originalAtoms: null };
     await applyLigandGraph(group, after);
     recordAction({ type: 'ligandGraph', group, before, after });
     scoreBoth();
@@ -1193,8 +1197,7 @@ function analysisError() {
   scorePending.fast = scorePending.full = null;
   optimizationPending = false;
   ligandOptimization = null;
-  wigglingGroup = null;
-  pendingAtom = null;
+  pendingAtom = pendingRing = pendingBond = pendingFragment = null;
   optimizingPairKey = null;
   if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
   renderInterfaces(displayedPairs);
@@ -1723,6 +1726,39 @@ function endGesture(event) {
   updatePointerCursor();
   event.preventDefault(); event.stopPropagation();
 }
+let cursorFrame = 0;
+const canvas = stage.viewer.renderer.domElement;
+canvas.addEventListener('pointermove', event => {
+  if (event.pointerType === 'touch') return;
+  const rect = canvas.getBoundingClientRect();
+  pointerState.point = { x: event.clientX - rect.left, y: rect.bottom - event.clientY };
+  pointerState.buttons = event.buttons;
+  pointerState.shift = event.shiftKey;
+  if (!cursorFrame) cursorFrame = requestAnimationFrame(() => {
+    cursorFrame = 0;
+    updatePointerCursor();
+  });
+});
+canvas.addEventListener('pointerleave', () => {
+  pointerState.point = null;
+  pointerState.buttons = 0;
+  updatePointerCursor();
+});
+window.addEventListener('pointerup', () => {
+  pointerState.buttons = 0;
+  updatePointerCursor();
+});
+window.addEventListener('keydown', event => {
+  if (event.key === 'Shift') { pointerState.shift = true; updatePointerCursor(); }
+});
+window.addEventListener('keyup', event => {
+  if (event.key === 'Shift') { pointerState.shift = false; updatePointerCursor(); }
+});
+window.addEventListener('blur', () => {
+  pointerState.shift = false;
+  pointerState.buttons = 0;
+  updatePointerCursor();
+});
 stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
   drawCandidate = null;
   if (editGroup && editMode === 'add' && event.button === 0 && !event.shiftKey &&

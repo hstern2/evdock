@@ -55,6 +55,22 @@ function worldPoints(group, matrix) {
       residue: atom.residue, resName: atom.resName, atomName: atom.atomName };
   });
 }
+function editEnvironment(message, centers) {
+  const nearby = [], cutoff2 = 14 ** 2;
+  const point = new Vector3();
+  for (const item of message.transforms) {
+    if (item.id === message.id) continue;
+    const group = groups.get(item.id);
+    if (!group) continue;
+    const matrix = new Matrix4().fromArray(item.matrix);
+    for (const atom of group.atoms) {
+      point.set(atom.x, atom.y, atom.z).applyMatrix4(matrix);
+      if (centers.some(center => distance2(point, center) < cutoff2))
+        nearby.push({ x: point.x, y: point.y, z: point.z, element: atom.element });
+    }
+  }
+  return nearby;
+}
 function ringGeometry(atoms) {
   const center = atoms.reduce((v, atom) => v.add(new Vector3(atom.x, atom.y, atom.z)), new Vector3()).divideScalar(atoms.length);
   const normal = new Vector3(atoms[1].x - atoms[0].x, atoms[1].y - atoms[0].y, atoms[1].z - atoms[0].z)
@@ -360,28 +376,19 @@ self.onmessage = event => {
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
-    const environment = message.transforms.flatMap(item => {
-      const group = groups.get(item.id);
-      return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
-    });
+    const environment = editEnvironment(message, [message.atoms[message.anchor]]);
     const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element,
       environment, message.order, message.preferred);
     self.postMessage({ type: 'addLigandAtom', revision: message.revision, id: message.id, position });
   }
   if (message.type === 'addFragment') {
-    const environment = message.transforms.flatMap(item => {
-      const group = groups.get(item.id);
-      return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
-    });
+    const environment = editEnvironment(message, [message.atoms[message.anchor]]);
     const result = buildFragment(message.atoms, message.bonds, message.anchor,
       message.fragment, environment, message.preferred);
     self.postMessage({ type: 'addFragment', revision: message.revision, id: message.id, result });
   }
   if (message.type === 'closeRing' || message.type === 'editBondOrder') {
-    const environment = message.transforms.flatMap(item => {
-      const group = groups.get(item.id);
-      return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
-    });
+    const environment = editEnvironment(message, [message.atoms[message.start], message.atoms[message.end]]);
     const positions = closeRingGeometry(message.atoms, message.bonds, message.start,
       message.end, message.order, environment, message.type === 'editBondOrder');
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, positions });

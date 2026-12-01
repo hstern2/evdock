@@ -32,6 +32,8 @@ Open `http://localhost:8501` on your laptop.
 
 Hidden groups are omitted from interface scoring and Fit view, but remain in Export PDB.
 
+With a mouse, the cursor follows the current action: grab for rotation, move for Shift/right-button translation, crosshair for drawing, a plus cursor over editable atoms, and a hand over editable bonds. On narrow screens, the controls stack above the viewer. Touch input has no hover cursor; its gesture design is still separate from the mouse workflow.
+
 ## Keyboard shortcuts
 
 | Keys | Action | Where |
