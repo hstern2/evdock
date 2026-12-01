@@ -26,9 +26,9 @@ Open `http://localhost:8501` on your laptop.
 ## Current workflow
 
 1. Use the single Fetch field for a PDB ID, protein name, molecule name, PubChem CID, or SMILES. PDB IDs load directly; protein names show five RCSB matches; molecules load as 3D SDF from [PubChem PUG REST](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest). Local molecule suggestions come from the `~/amsr` [DrugCentral-derived list](https://drugcentral.org/download). You can also upload or drop PDB, mmCIF, SDF, or MOL files. Fetching a PDB ID falls back to mmCIF when a PDB file is unavailable. Upload one molecule per SDF file; its explicit bonds are kept in the viewer.
-2. **Move** is the default tool. Drag any structure directly to rotate it; right drag or Shift + left drag translates it. A drag starting on empty space moves the view. Dragging an unchecked structure makes it the active object. Check several chains or ligands to move them together when dragging one of the checked objects. Click an object to select it, Shift-click to add or remove it, and click empty space to clear the selection. Scroll to zoom.
-3. **Edit** opens the checked ligand when exactly one ligand is checked, or arms drawing otherwise. Click a ligand to edit it. In Draw molecule, click empty space to place the first atom. Drag from an atom to add another; drag between atoms in the same ligand to close a ring. Click a bond to cycle its valid single, double, and triple orders. Middle drag rotates the view and right drag translates it while editing. OH, NH₂, C=O, COOH, phenyl, and cyclohexyl attach in one action. The browser worker sets bond lengths and angles and checks sterics in 3D. The Name field renames the ligand; Erase atom removes a terminal atom; Save SDF preserves bond orders. The Move button or Escape exits Edit. Double click a ligand or empty space to enter Edit directly.
-4. Hovering over a structure highlights its row. The pencil icon renames it, the eye icon hides or shows it, and the trash icon deletes it. When PDB ligands are selected, Restore PDB returns their original atom geometry at the current pose. Changes are undoable.
+2. **Move** is the default tool. Left or middle drag a structure to rotate it around its center; right drag or Shift + left drag translates it. Dragging empty space moves the view. Scroll to zoom.
+3. **Edit** lets you click a ligand to edit it or click empty space to draw a molecule. Drag from an atom to add another; drag between atoms in the same ligand to close a ring. Click a bond to cycle its valid single, double, and triple orders. Middle drag rotates the view and right drag translates it while editing. OH, NH₂, C=O, COOH, phenyl, and cyclohexyl attach in one action. The browser worker sets bond lengths and angles and checks sterics in 3D. The Name field renames the ligand; Erase atom removes a terminal atom; Save SDF preserves bond orders. The Move button or Escape exits Edit. Double click a ligand or empty space to enter Edit directly.
+4. Hovering over a structure highlights its row. The pencil icon renames it, the eye icon hides or shows it, and the trash icon deletes it. Changes are undoable.
 5. Contact marks and counts update while groups move; turn on Show distances to label contact lines and clash X markers in Å. Buried area and ΔG refresh when the drag ends. Interfaces lists protein pairs; Ligand contacts lists pairs involving a ligand. Each visible pair has its own Optimize button. Undo/Redo, Fit view, and Export PDB are in the left pane.
 
 Hidden groups are omitted from interface scoring and Fit view, but remain in Export PDB.
@@ -43,7 +43,6 @@ With a mouse, the cursor follows the current action: grab for rotation, move for
 | Ctrl/⌘ Z | Undo | App, except text fields |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo | App, except text fields |
 | Home or Ctrl/⌘ Home | Fit all loaded groups | Focused viewer |
-| Ctrl/⌘ A | Select all groups | Focused viewer in Move |
 | Escape | Leave Draw or Edit mode | App |
 
 Click the viewer to focus it. Text fields keep their normal editing shortcuts. NGL's default `i`, `k`, `p`, and `r` actions are disabled.
