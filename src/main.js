@@ -22,7 +22,7 @@ document.getElementById('app').innerHTML = [
   '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
-  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="draw-preview" hidden></div></main></div>'
+  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Double-click ligand: edit · Double-click empty space: draw · Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="draw-preview" hidden></div></main></div>'
 ].join('');
 
 const $ = id => document.getElementById(id);
@@ -1290,7 +1290,7 @@ function renderGroups() {
   if (editGroup && document.activeElement !== $('molecule-name')) $('molecule-name').value = editGroup.name;
   $('viewport').title = editGroup ? 'Drag from an atom to draw · middle drag rotates · right drag moves' :
     drawMode ? 'Click the canvas to place the first atom' :
-      'Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom';
+      'Double-click ligand: edit · Double-click empty space: draw · Left or middle drag: rotate · Right drag or Shift + left drag: move · Wheel: zoom';
   document.querySelectorAll('[data-element]').forEach(button =>
     button.classList.toggle('active', editMode === 'add' && !editFragment && button.dataset.element === editElement));
   document.querySelectorAll('[data-fragment]').forEach(button => {
