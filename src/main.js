@@ -7,7 +7,8 @@ document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
   '<h1>EvDock</h1>',
   '<section><h2>Structures</h2>',
-  '<div class="load-row"><input id="pdb-id" aria-label="PDB ID to fetch" placeholder="PDB ID · e.g. 1HSG" maxlength="4"><button id="fetch">Fetch</button></div>',
+  '<div class="load-row"><input id="pdb-id" aria-label="PDB ID or protein name" placeholder="PDB ID or protein name"><button id="fetch">Fetch</button></div>',
+  '<div id="search-results" hidden></div>',
   '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
   '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
@@ -17,7 +18,8 @@ document.getElementById('app').innerHTML = [
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
   '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
   '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div>',
-  '<button id="restore-pdb" title="Restore selected ligands to their PDB geometry at the current pose" hidden>Restore PDB</button></section>',
+  '<div id="ligand-actions" hidden><button id="wiggle" title="Samples nearby ligand poses by rotating flexible bonds and making small rigid moves. Preserves bond lengths and angles; penalizes steric clashes. No solvent or electrostatics." hidden>Wiggle</button>',
+  '<button id="restore-pdb" title="Restore selected ligands to their PDB geometry at the current pose" hidden>Restore PDB</button></div></section>',
   '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="gizmo" hidden>',
   '<button id="rotate-handle" title="Rotate selected groups" aria-label="Rotate selected groups"><svg viewBox="0 0 68 68" aria-hidden="true"><g class="ring-back"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/></g><g class="ring-front"><path d="M5 34 C5 22 63 22 63 34 C63 46 5 46 5 34 M34 4 C47 4 47 64 34 64 C21 64 21 4 34 4"/><path d="M57 28 L63 34 L57 40 M28 10 L34 4 L40 10"/></g></svg></button>',
   '</div></main></div>'
@@ -33,7 +35,7 @@ stage.mouseControls.remove('hoverPick');
 stage.mouseControls.remove('drag-ctrl-shift-left');
 stage.mouseControls.remove('drag-ctrl-shift-right');
 stage.mouseControls.add('clickPick-left', (_stage, pick) => {
-  if (gesture) return;
+  if (gesture || loadCount || optimizationPending) return;
   const group = groups.find(item => item.component === pick?.component);
   if (!group) return;
   if (selected.has(group)) selected.delete(group); else selected.add(group);
@@ -41,7 +43,7 @@ stage.mouseControls.add('clickPick-left', (_stage, pick) => {
   renderGroups();
 });
 stage.mouseControls.add('doubleClick-left', (_stage, x, y) => {
-  if (!stage.pickingControls.pick(x, y)?.component) clearSelection();
+  if (!loadCount && !optimizationPending && !stage.pickingControls.pick(x, y)?.component) clearSelection();
 });
 stage.mouseControls.remove('drag-left');
 stage.mouseControls.add('drag-left', (viewer, dx, dy) => {
@@ -106,6 +108,7 @@ const scorePending = { fast: null, full: null };
 let groupId = 0;
 let optimizationPending = false;
 let ligandOptimization = null;
+let wigglingGroup = null;
 let optimizingPairKey = null;
 let optimizationNotice = null;
 let displayedPairs = [];
@@ -390,6 +393,25 @@ function restoreSelectedPdbLigands() {
   renderInterfaces(displayedPairs);
   scoreBoth();
 }
+function wiggleSelectedLigand() {
+  const targets = activeGroups();
+  if (targets.length !== 1 || targets[0].type !== 'ligand' || loadCount || gesture || optimizationPending) return;
+  const group = targets[0], input = ligandInput(group, false);
+  if (!input) { status('Ligand geometry unavailable.'); return; }
+  wigglingGroup = group;
+  optimizationPending = true;
+  optimizingPairKey = null;
+  status('');
+  $('fetch').disabled = $('files').disabled = true;
+  if (analysisTimer) clearTimeout(analysisTimer);
+  analysisTimer = null;
+  scorePending.fast = scorePending.full = null;
+  const revision = ++analysisRevision;
+  updateHistoryButtons();
+  renderInterfaces(displayedPairs);
+  analysis.postMessage({ type: 'wiggleLigand', revision, id: group.id, ...input,
+    transforms: visibleGroups().map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
+}
 function syncAtomWorkers(group) {
   const positions = group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D')
     .map(atom => [atom.x - group.center[0], atom.y - group.center[1], atom.z - group.center[2]]);
@@ -413,15 +435,15 @@ function applyAtomSnapshot(group, snapshot) {
   syncAtomWorkers(group);
   stage.viewer.requestRender();
 }
-function ligandInput(group) {
+function ligandInput(group, requireBonds = true) {
   const store = group.component.structure.atomStore;
   if (store.count !== group.atoms.length || group.atoms.some((atom, i) =>
     Math.abs(store.x[i] - atom.x + group.center[0]) > 0.03 ||
     Math.abs(store.y[i] - atom.y + group.center[1]) > 0.03 ||
     Math.abs(store.z[i] - atom.z + group.center[2]) > 0.03)) return null;
   const bondStore = group.component.structure.bondStore;
-  const bonds = Array.from({ length: bondStore.count }, (_, i) => [bondStore.atomIndex1[i], bondStore.atomIndex2[i]]);
-  if (!bonds.length) return null;
+  const bonds = Array.from({ length: bondStore.count }, (_, i) => [bondStore.atomIndex1[i], bondStore.atomIndex2[i], bondStore.bondOrder[i] || 1]);
+  if (requireBonds && !bonds.length) return null;
   return { atoms: group.atoms.map(atom => {
     const point = world(group, atom);
     return { x: point.x, y: point.y, z: point.z, element: atom.element };
@@ -695,6 +717,20 @@ function handleAnalysisMessage(event) {
     }
     nextLigandOptimization();
   }
+  if (data.type === 'wiggleLigand') {
+    if (!optimizationPending || wigglingGroup?.id !== data.id || data.revision !== analysisRevision) return;
+    const group = wigglingGroup;
+    wigglingGroup = null;
+    let changed = false;
+    if (data.result?.positions?.length === group.atoms.length &&
+        data.result.positions.every(point => point.length === 3 && point.every(Number.isFinite))) {
+      const before = atomSnapshot(group);
+      applyAtomSnapshot(group, ligandWorldSnapshot(data.result.positions));
+      recordAction({ type: 'atoms', changes: [{ group, before, after: atomSnapshot(group) }] });
+      changed = true;
+    }
+    finishOptimization(changed);
+  }
   if (data.type === 'optimizePpi') {
     if (!optimizationPending || gesture || data.revision !== analysisRevision) return;
     const before = [], after = [];
@@ -724,6 +760,7 @@ function analysisError() {
   scorePending.fast = scorePending.full = null;
   optimizationPending = false;
   ligandOptimization = null;
+  wigglingGroup = null;
   optimizingPairKey = null;
   if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
   renderInterfaces(displayedPairs);
@@ -785,9 +822,9 @@ function renderGroups() {
     check.type = 'checkbox';
     check.setAttribute('aria-label', 'Select ' + group.sourceName + ' ' + group.name);
     check.checked = selected.has(group);
-    check.disabled = group.hidden;
+    check.disabled = group.hidden || loadCount > 0 || !!gesture || optimizationPending;
     check.addEventListener('change', () => {
-      if (gesture) { check.checked = selected.has(group); return; }
+      if (loadCount || gesture || optimizationPending) { check.checked = selected.has(group); return; }
       if (check.checked) selected.add(group); else selected.delete(group);
       colorGroup(group);
       renderGroups();
@@ -798,9 +835,9 @@ function renderGroups() {
     const label = document.createElement('button');
     label.className = 'group-label';
     label.textContent = groupLabel(group);
-    label.disabled = group.hidden;
+    label.disabled = group.hidden || loadCount > 0 || !!gesture || optimizationPending;
     label.addEventListener('click', () => {
-      if (gesture) return;
+      if (loadCount || gesture || optimizationPending) return;
       if (selected.has(group)) selected.delete(group); else selected.add(group);
       colorGroup(group);
       renderGroups();
@@ -835,7 +872,9 @@ function renderGroups() {
   positionHandle();
   updatePointerCursor();
   const targets = activeGroups();
+  $('wiggle').hidden = targets.length !== 1 || targets[0].type !== 'ligand';
   $('restore-pdb').hidden = !targets.length || targets.some(group => !group.originalAtoms);
+  $('ligand-actions').hidden = $('wiggle').hidden && $('restore-pdb').hidden;
 }
 function waitForViewer() {
   return new Promise((resolve, reject) => {
@@ -1043,12 +1082,16 @@ function toggleVisibility(group) {
   recordAction({ type: 'visibility', group, before, after });
 }
 function updateHistoryButtons() {
-  $('undo').disabled = loadCount > 0 || !!gesture || optimizationPending || historyIndex === 0;
-  $('redo').disabled = loadCount > 0 || !!gesture || optimizationPending || historyIndex === history.length;
-  $('fit').disabled = loadCount > 0 || !!gesture || optimizationPending || visibleGroups().length === 0;
-  $('export').disabled = loadCount > 0 || !!gesture || optimizationPending || groups.length === 0;
-  $('restore-pdb').disabled = loadCount > 0 || !!gesture || optimizationPending;
-  document.querySelectorAll('.group-icon').forEach(button => { button.disabled = loadCount > 0 || !!gesture || optimizationPending; });
+  const locked = loadCount > 0 || !!gesture || optimizationPending;
+  $('undo').disabled = locked || historyIndex === 0;
+  $('redo').disabled = locked || historyIndex === history.length;
+  $('fit').disabled = locked || visibleGroups().length === 0;
+  $('export').disabled = locked || groups.length === 0;
+  $('restore-pdb').disabled = locked;
+  $('wiggle').disabled = locked;
+  document.querySelectorAll('.group-icon, .group-label, .group input').forEach(button => {
+    button.disabled = locked || !button.classList.contains('group-icon') && button.closest('.group').classList.contains('is-hidden');
+  });
 }
 function removeGroup(group) {
   const index = groups.indexOf(group);
@@ -1217,25 +1260,79 @@ $('files').addEventListener('change', event => {
     await addStructure(await file.text(), file.name.replace(/\.[^.]+$/, ''), format);
   });
 });
+let searchRevision = 0;
+function clearSearchResults() {
+  searchRevision++;
+  $('search-results').replaceChildren();
+  $('search-results').hidden = true;
+}
+async function fetchPdb(id) {
+  let response = await fetch(`https://files.rcsb.org/download/${id}.pdb`);
+  let format = 'pdb';
+  if (!response.ok) {
+    response = await fetch(`https://files.rcsb.org/download/${id}.cif`);
+    format = 'cif';
+  }
+  if (!response.ok) throw new Error(`PDB ${id} is unavailable.`);
+  await addStructure(await response.text(), id, format);
+}
+async function searchPdb(query, revision) {
+  const body = {
+    query: { type: 'group', logical_operator: 'and', nodes: [
+      { type: 'terminal', service: 'full_text', parameters: { value: query } },
+      { type: 'terminal', service: 'text', parameters: {
+        attribute: 'rcsb_entry_info.polymer_entity_count_protein', operator: 'greater_or_equal', value: 1
+      } }
+    ] },
+    return_type: 'entry', request_options: { paginate: { start: 0, rows: 5 } }
+  };
+  const response = await fetch('https://search.rcsb.org/rcsbsearch/v2/query', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  if (response.status === 204) throw new Error(`No PDB matches for “${query}”.`);
+  if (!response.ok) throw new Error('PDB search is unavailable.');
+  const ids = (await response.json()).result_set.map(item => item.identifier);
+  if (revision !== searchRevision) return;
+  const results = $('search-results');
+  for (let i = 0; i < ids.length; i++) {
+    const button = document.createElement('button');
+    const code = document.createElement('strong');
+    const title = document.createElement('span');
+    code.textContent = ids[i];
+    button.append(code, title);
+    button.addEventListener('click', () => {
+      clearSearchResults();
+      queueLoad(() => fetchPdb(ids[i]));
+    });
+    results.append(button);
+    fetch(`https://data.rcsb.org/rest/v1/core/entry/${ids[i]}`)
+      .then(entry => entry.ok ? entry.json() : null)
+      .then(entry => { if (revision === searchRevision) title.textContent = entry?.struct?.title || ''; })
+      .catch(() => {});
+  }
+  results.hidden = false;
+}
 $('fetch').addEventListener('click', () => {
-  const id = $('pdb-id').value.trim().toUpperCase();
-  if (!/^[A-Z0-9]{4}$/.test(id)) { status('Enter a four-character PDB ID.'); return; }
+  const query = $('pdb-id').value.trim();
+  if (!query) { status('Enter a PDB ID or protein name.'); return; }
+  clearSearchResults();
+  const revision = searchRevision;
   queueLoad(async () => {
-    let response = await fetch('https://files.rcsb.org/download/' + id + '.pdb');
-    let format = 'pdb';
-    if (!response.ok) {
-      response = await fetch('https://files.rcsb.org/download/' + id + '.cif');
-      format = 'cif';
+    const id = query.toUpperCase();
+    if (/^[A-Z0-9]{4}$/.test(id)) {
+      try { await fetchPdb(id); return; }
+      catch (error) { if (error.message !== `PDB ${id} is unavailable.`) throw error; }
     }
-    if (!response.ok) throw new Error('PDB ' + id + ' is unavailable.');
-    await addStructure(await response.text(), id, format);
+    await searchPdb(query, revision);
   });
 });
+$('pdb-id').addEventListener('input', clearSearchResults);
 $('pdb-id').addEventListener('keydown', event => { if (event.key === 'Enter') $('fetch').click(); });
 $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('restore-pdb').addEventListener('click', restoreSelectedPdbLigands);
+$('wiggle').addEventListener('click', wiggleSelectedLigand);
 function followerLigands(protein) {
   return groups.filter(group => group.type === 'ligand' && (() => {
     let owner = null, mostContacts = 0;
@@ -1290,7 +1387,7 @@ window.addEventListener('keydown', event => {
   } else if (viewerFocused && key === 'home' && !event.shiftKey) {
     event.preventDefault();
     if (!loadCount) fitView();
-  } else if (viewerFocused && modifier && key === 'a' && !event.shiftKey && !loadCount && !gesture) {
+  } else if (viewerFocused && modifier && key === 'a' && !event.shiftKey && !loadCount && !gesture && !optimizationPending) {
     event.preventDefault();
     for (const group of visibleGroups()) {
       selected.add(group);
