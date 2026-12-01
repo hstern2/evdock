@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { optimizeLigand } from './ligand-optimize.js';
+import { addAtomPosition } from './ligand-edit.js';
 import { wiggleLigand } from './ligand-wiggle.js';
 import { optimizePpi } from './ppi-optimize.js';
 
@@ -335,6 +336,8 @@ self.onmessage = event => {
       (atom.resName === 'LYS' && atom.atomName === 'NZ' ||
        atom.resName === 'ARG' && ['NE', 'NH1', 'NH2'].includes(atom.atomName)) ? [i] : []) : [];
     groups.set(message.group.id, message.group);
+    frameCache.delete(message.group.id);
+    pairCache.clear();
   }
   if (message.type === 'score') score(message);
   if (message.type === 'updateAtoms') {
@@ -356,6 +359,14 @@ self.onmessage = event => {
     const result = message.type === 'wiggleLigand' ? wiggleLigand(message.atoms, message.bonds, environment) :
       optimizeLigand(message.atoms, message.bonds, environment, message.targetId);
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
+  }
+  if (message.type === 'addLigandAtom') {
+    const environment = message.transforms.flatMap(item => {
+      const group = groups.get(item.id);
+      return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
+    });
+    const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element, environment);
+    self.postMessage({ type: 'addLigandAtom', revision: message.revision, id: message.id, position });
   }
   if (message.type === 'optimizePpi') {
     const byId = new Map(message.transforms.map(item => [item.id, item]));
