@@ -9,10 +9,8 @@ document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
   '<h1>EvDock</h1>',
   '<section><h2>Structures</h2>',
-  '<div class="load-row"><input id="pdb-id" aria-label="PDB ID or protein name" placeholder="PDB ID or protein name"><button id="fetch">Fetch</button></div>',
+  '<div class="load-row"><input id="fetch-input" aria-label="PDB ID, protein or molecule name" title="PDB ID, protein or molecule name, PubChem CID, or SMILES" placeholder="PDB ID, protein or molecule name"><button id="fetch">Fetch</button></div>',
   '<div id="search-results" hidden></div>',
-  '<div class="load-row molecule-row"><input id="molecule-input" aria-label="Molecule name, CID, or SMILES" placeholder="Molecule name, CID or SMILES"><button id="add-molecule">Add</button></div>',
-  '<div id="molecule-results" hidden></div>',
   '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
   '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
@@ -1236,7 +1234,6 @@ function toggleVisibility(group) {
 }
 function updateHistoryButtons() {
   const locked = loadCount > 0 || !!gesture || optimizationPending;
-  $('add-molecule').disabled = locked;
   $('undo').disabled = locked || historyIndex === 0;
   $('redo').disabled = locked || historyIndex === history.length;
   $('fit').disabled = locked || visibleGroups().length === 0;
@@ -1498,27 +1495,11 @@ async function searchPdb(query, revision) {
   }
   results.hidden = false;
 }
-$('fetch').addEventListener('click', () => {
-  const query = $('pdb-id').value.trim();
-  if (!query) { status('Enter a PDB ID or protein name.'); return; }
-  clearSearchResults();
-  const revision = searchRevision;
-  queueLoad(async () => {
-    const id = query.toUpperCase();
-    if (/^[A-Z0-9]{4}$/.test(id)) {
-      try { await fetchPdb(id); return; }
-      catch (error) { if (error.message !== `PDB ${id} is unavailable.`) throw error; }
-    }
-    await searchPdb(query, revision);
-  });
-});
-$('pdb-id').addEventListener('input', clearSearchResults);
-$('pdb-id').addEventListener('keydown', event => { if (event.key === 'Enter') $('fetch').click(); });
 const moleculeNames = moleculeNamesText.split('\n').filter(name => name && !name.startsWith('#'));
+const moleculeNameSet = new Set(moleculeNames);
 function moleculeSuggestions() {
-  const query = $('molecule-input').value.trim().toLowerCase();
-  const results = $('molecule-results');
-  results.replaceChildren();
+  const query = $('fetch-input').value.trim().toLowerCase();
+  const results = $('search-results');
   if (query.length < 2 || /[\d\[\]()@=#\\/]/.test(query)) { results.hidden = true; return; }
   const matches = moleculeNames.filter(name => name.startsWith(query)).slice(0, 6);
   if (matches.length < 6) for (const name of moleculeNames) {
@@ -1529,9 +1510,9 @@ function moleculeSuggestions() {
     const button = document.createElement('button');
     button.textContent = name;
     button.addEventListener('click', () => {
-      $('molecule-input').value = name;
-      results.hidden = true;
-      $('add-molecule').click();
+      $('fetch-input').value = name;
+      clearSearchResults();
+      queueLoad(() => fetchMolecule(name));
     });
     results.append(button);
   }
@@ -1552,16 +1533,35 @@ async function fetchMolecule(query) {
   if (!response.ok) throw new Error(`No 3D molecule found for “${query}”.`);
   await addStructure(await response.text(), query, 'sdf');
 }
-$('molecule-input').addEventListener('input', moleculeSuggestions);
-$('molecule-input').addEventListener('keydown', event => {
-  if (event.key === 'Enter') $('add-molecule').click();
-  if (event.key === 'Escape') $('molecule-results').hidden = true;
+$('fetch-input').addEventListener('input', () => {
+  clearSearchResults();
+  moleculeSuggestions();
 });
-$('add-molecule').addEventListener('click', () => {
-  const query = $('molecule-input').value.trim();
-  if (!query) { status('Enter a molecule name, CID, or SMILES.'); return; }
-  $('molecule-results').hidden = true;
-  queueLoad(() => fetchMolecule(query));
+$('fetch-input').addEventListener('keydown', event => {
+  if (event.key === 'Enter') $('fetch').click();
+  if (event.key === 'Escape') clearSearchResults();
+});
+$('fetch').addEventListener('click', () => {
+  const query = $('fetch-input').value.trim();
+  if (!query) { status('Enter a PDB ID, protein or molecule name.'); return; }
+  clearSearchResults();
+  const revision = searchRevision;
+  queueLoad(async () => {
+    const id = query.toUpperCase();
+    if (/^[A-Z0-9]{4}$/.test(id)) {
+      try { await fetchPdb(id); return; }
+      catch (error) { if (error.message !== `PDB ${id} is unavailable.`) throw error; }
+    }
+    if (/^\d+$/.test(query) || looksLikeSmiles(query) || moleculeNameSet.has(query.toLowerCase())) {
+      await fetchMolecule(query);
+      return;
+    }
+    try { await fetchMolecule(query); }
+    catch (error) {
+      if (error.message !== `No 3D molecule found for “${query}”.`) throw error;
+      await searchPdb(query, revision);
+    }
+  });
 });
 $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);

@@ -25,7 +25,7 @@ Open `http://localhost:8501` on your laptop.
 
 ## Current workflow
 
-1. Fetch a four-character PDB ID from RCSB, search by protein name and choose from five results, or upload or drop PDB, mmCIF, SDF, or MOL files. Add a ligand by molecule name, PubChem CID, or SMILES; the browser retrieves a 3D SDF from [PubChem PUG REST](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest). The molecule field offers local name suggestions from the `~/amsr` [DrugCentral-derived list](https://drugcentral.org/download). Fetching a PDB ID falls back to mmCIF when a PDB file is unavailable. Upload one molecule per SDF file; its explicit bonds are kept in the viewer.
+1. Use the single Fetch field for a PDB ID, protein name, molecule name, PubChem CID, or SMILES. PDB IDs load directly; protein names show five RCSB matches; molecules load as 3D SDF from [PubChem PUG REST](https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest). Local molecule suggestions come from the `~/amsr` [DrugCentral-derived list](https://drugcentral.org/download). You can also upload or drop PDB, mmCIF, SDF, or MOL files. Fetching a PDB ID falls back to mmCIF when a PDB file is unavailable. Upload one molecule per SDF file; its explicit bonds are kept in the viewer.
 2. Check one or more chains or ligands, or click an object in the viewer to toggle its checkbox. Click empty viewer space to clear the selection.
 3. Drag a selected object to move the selected groups together; drag the small rotation control above them to rotate them as one rigid set. Drag empty space to orbit the view. Hovering over a structure highlights its group row. The eye icon hides or shows a group; the trash icon deletes it. Select one ligand and click Edit, choose an element, then click a ligand atom to add a single-bonded atom. A browser worker minimizes local bond, angle, and steric energy to place it; existing heavy atoms and other groups stay fixed. Ligand hydrogens are hidden and become implicit on the first edit. Escape or Done exits Edit. Wiggle samples nearby torsions and small rigid moves while preserving bond lengths and angles and penalizing steric clashes. When PDB ligands are selected, Restore PDB returns their original atom geometry at the current pose. These changes are undoable.
 4. Contact marks and counts update while groups move; turn on Show distances to label contact lines and clash X markers in Å. Buried area and ΔG refresh when the drag ends. Interfaces lists protein pairs; Ligand contacts lists pairs involving a ligand. Each visible pair has its own Optimize button. Undo/Redo, Fit view, and Export PDB are in the left pane.
@@ -36,7 +36,7 @@ Hidden groups are omitted from interface scoring and Fit view, but remain in Exp
 
 | Keys | Action | Where |
 | --- | --- | --- |
-| Enter | Fetch the typed PDB ID or search by name | Fetch field |
+| Enter | Fetch the typed structure or molecule | Fetch field |
 | Ctrl/⌘ Z | Undo | App, except text fields |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo | App, except text fields |
 | Home or Ctrl/⌘ Home | Fit all loaded groups | Focused viewer |
