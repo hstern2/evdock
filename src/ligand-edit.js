@@ -6,25 +6,170 @@ const xyz = atom => [atom.x, atom.y, atom.z];
 const length = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const bondLength = (a, b) => covalent[a] + covalent[b];
 
-export function canGrow(atoms, bonds, anchor) {
+export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   const element = atoms[anchor]?.element;
   const charge = atoms[anchor]?.formalCharge || 0;
   const capacity = element === 'N' && charge > 0 ? 4 : element === 'O' && charge > 0 ? 3 :
     element === 'N' && charge < 0 ? 2 : element === 'O' && charge < 0 ? 1 : valence[element];
   const used = bonds.reduce((sum, [a, b, order = 1]) =>
     sum + (a === anchor || b === anchor ? (order === 4 ? 1.5 : order) : 0), 0);
-  return !!capacity && used < capacity;
+  return !!capacity && used + order <= capacity && order <= (valence[addedElement] || 0);
 }
 
-export function addAtomPosition(atoms, bonds, anchor, element, environment = []) {
-  if (!atoms[anchor] || !covalent[element] || !canGrow(atoms, bonds, anchor)) return null;
+export function removeTerminalAtom(graph, index) {
+  if (index < 0 || index >= graph.atoms.length || graph.atoms.length < 2) return null;
+  if (graph.bonds.filter(([a, b]) => a === index || b === index).length > 1) return null;
+  const remap = old => old > index ? old - 1 : old;
+  return {
+    ...graph,
+    atoms: graph.atoms.filter((_, i) => i !== index),
+    lines: graph.lines.filter((_, i) => i !== index),
+    bonds: graph.bonds.flatMap(([a, b, order]) => a === index || b === index ? [] :
+      [[remap(a), remap(b), order]])
+  };
+}
+
+export function canCloseRing(atoms, bonds, start, end, order = 1) {
+  if (start === end || !atoms[start] || !atoms[end] || bonds.some(([a, b]) =>
+    a === start && b === end || a === end && b === start)) return false;
+  if (!canGrow(atoms, bonds, start, order, atoms[end].element) ||
+      !canGrow(atoms, bonds, end, order, atoms[start].element)) return false;
+  const adjacency = atoms.map(() => []);
+  for (const [a, b] of bonds) { adjacency[a].push(b); adjacency[b].push(a); }
+  const seen = new Set([start]), queue = [[start, 0]];
+  for (const [index, depth] of queue) {
+    if (index === end) return depth >= 2;
+    for (const next of adjacency[index]) if (!seen.has(next)) {
+      seen.add(next); queue.push([next, depth + 1]);
+    }
+  }
+  return false;
+}
+
+export function closeRingGeometry(atoms, bonds, start, end, order = 1, environment = []) {
+  if (!canCloseRing(atoms, bonds, start, end, order) || atoms.length > 128) return null;
+  const ideal = bondLength(atoms[start].element, atoms[end].element) -
+    (order === 3 ? 0.23 : order === 2 ? 0.12 : 0);
+  if (length(xyz(atoms[start]), xyz(atoms[end])) > 4.5) return null;
+  const origin = Float64Array.from(atoms.flatMap(atom => xyz(atom)));
+  const coords = origin.slice();
+  const edges = [...bonds, [start, end, order]];
+  const adjacent = atoms.map(() => []);
+  const terms = [];
+  const excluded = new Set();
+  const pairKey = (a, b) => Math.min(a, b) * atoms.length + Math.max(a, b);
+  for (const [a, b] of edges) {
+    adjacent[a].push(b); adjacent[b].push(a);
+    excluded.add(pairKey(a, b));
+    terms.push([a, b, a === start && b === end ? ideal : length(xyz(atoms[a]), xyz(atoms[b])), 90]);
+  }
+  for (let center = 0; center < atoms.length; center++) {
+    const ends = adjacent[center];
+    for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) {
+      const i = ends[a], j = ends[b], added = i === start && center === end ||
+        i === end && center === start || j === start && center === end || j === end && center === start;
+      const angle = order === 3 ? Math.PI : order === 2 || edges.some(([x, y, n]) =>
+        n === 2 && (x === center || y === center)) ? 2 * Math.PI / 3 : 109.5 * Math.PI / 180;
+      const target = added ? Math.sqrt(length(xyz(atoms[i]), xyz(atoms[center])) ** 2 +
+        length(xyz(atoms[j]), xyz(atoms[center])) ** 2 - 2 *
+        length(xyz(atoms[i]), xyz(atoms[center])) * length(xyz(atoms[j]), xyz(atoms[center])) * Math.cos(angle)) :
+        length(xyz(atoms[i]), xyz(atoms[j]));
+      if (!excluded.has(pairKey(i, j))) terms.push([i, j, target, added ? 12 : 20]);
+      excluded.add(pairKey(i, j));
+    }
+  }
+  const internal = [];
+  for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++)
+    if (!excluded.has(pairKey(i, j))) internal.push([i, j,
+      (radii[atoms[i].element] || 1.7) + (radii[atoms[j].element] || 1.7) - 0.55]);
+  const nearby = environment.filter(atom => Math.min(length(xyz(atom), xyz(atoms[start])),
+    length(xyz(atom), xyz(atoms[end]))) < 8);
+  function evaluate(withGradient = false) {
+    const gradient = withGradient ? new Float64Array(coords.length) : null;
+    let energy = 0;
+    function pair(i, j, target, strength, repulsive = false) {
+      const a = 3 * i, b = 3 * j;
+      const dx = coords[a] - coords[b], dy = coords[a + 1] - coords[b + 1], dz = coords[a + 2] - coords[b + 2];
+      const d = Math.max(1e-5, Math.hypot(dx, dy, dz)), delta = d - target;
+      if (repulsive && delta >= 0) return;
+      energy += strength * delta * delta;
+      if (gradient) {
+        const force = 2 * strength * delta / d;
+        gradient[a] += force * dx; gradient[b] -= force * dx;
+        gradient[a + 1] += force * dy; gradient[b + 1] -= force * dy;
+        gradient[a + 2] += force * dz; gradient[b + 2] -= force * dz;
+      }
+    }
+    for (const term of terms) pair(...term);
+    for (const term of internal) pair(...term, 8, true);
+    for (let i = 0; i < atoms.length; i++) {
+      for (let axis = 0; axis < 3; axis++) {
+        const offset = 3 * i + axis, delta = coords[offset] - origin[offset];
+        energy += 0.7 * delta * delta;
+        if (gradient) gradient[offset] += 1.4 * delta;
+      }
+      for (const atom of nearby) {
+        const dx = coords[3 * i] - atom.x, dy = coords[3 * i + 1] - atom.y, dz = coords[3 * i + 2] - atom.z;
+        const d = Math.max(1e-5, Math.hypot(dx, dy, dz));
+        const limit = (radii[atoms[i].element] || 1.7) + (radii[atom.element] || 1.7) - 0.6;
+        if (d >= limit) continue;
+        energy += 25 * (limit - d) ** 2;
+        if (gradient) {
+          const force = 50 * (d - limit) / d;
+          gradient[3 * i] += force * dx;
+          gradient[3 * i + 1] += force * dy;
+          gradient[3 * i + 2] += force * dz;
+        }
+      }
+    }
+    return { energy, gradient };
+  }
+  let state = evaluate(true);
+  for (let iteration = 0; iteration < 300; iteration++) {
+    const force = Math.max(...state.gradient.map(Math.abs));
+    if (force < 1e-3) break;
+    let step = Math.min(0.04, 0.12 / force), next = null;
+    for (let attempt = 0; attempt < 10; attempt++, step *= 0.5) {
+      for (let i = 0; i < coords.length; i++) coords[i] -= step * state.gradient[i];
+      const candidate = evaluate();
+      if (candidate.energy < state.energy - 1e-8) { next = candidate; break; }
+      for (let i = 0; i < coords.length; i++) coords[i] += step * state.gradient[i];
+    }
+    if (!next) break;
+    if (state.energy - next.energy < 1e-5) break;
+    state = evaluate(true);
+  }
+  const finalDistance = Math.hypot(coords[3 * start] - coords[3 * end],
+    coords[3 * start + 1] - coords[3 * end + 1], coords[3 * start + 2] - coords[3 * end + 2]);
+  function volume(points, center, a, b, c) {
+    const v = index => [0, 1, 2].map(axis => points[3 * index + axis] - points[3 * center + axis]);
+    const x = v(a), y = v(b), z = v(c);
+    return x[0] * (y[1] * z[2] - y[2] * z[1]) +
+      x[1] * (y[2] * z[0] - y[0] * z[2]) + x[2] * (y[0] * z[1] - y[1] * z[0]);
+  }
+  if (Math.abs(finalDistance - ideal) > 0.15 || bonds.some(([a, b]) =>
+    Math.abs(Math.hypot(coords[3 * a] - coords[3 * b], coords[3 * a + 1] - coords[3 * b + 1],
+      coords[3 * a + 2] - coords[3 * b + 2]) - length(xyz(atoms[a]), xyz(atoms[b]))) > 0.2) ||
+      adjacent.some((allNeighbors, center) => {
+        const neighbors = allNeighbors.filter(index => !(center === start && index === end ||
+          center === end && index === start));
+        if (neighbors.length < 3) return false;
+        const [a, b, c] = neighbors;
+        const before = volume(origin, center, a, b, c);
+        return Math.abs(before) > 0.5 && volume(coords, center, a, b, c) * before < 0.2 * before ** 2;
+      })) return null;
+  return atoms.map((_, i) => [coords[3 * i], coords[3 * i + 1], coords[3 * i + 2]]);
+}
+
+export function addAtomPosition(atoms, bonds, anchor, element, environment = [], order = 1) {
+  if (!atoms[anchor] || !covalent[element] || !canGrow(atoms, bonds, anchor, order, element)) return null;
   const origin = xyz(atoms[anchor]);
   const neighbors = bonds.flatMap(([a, b, order = 1]) => a === anchor ? [{ index: b, order }] :
     b === anchor ? [{ index: a, order }] : []);
-  const bond = bondLength(atoms[anchor].element, element);
-  const planar = neighbors.some(item => item.order === 2 || item.order === 4) ||
+  const bond = bondLength(atoms[anchor].element, element) - (order === 3 ? 0.23 : order === 2 ? 0.12 : 0);
+  const planar = order === 2 || neighbors.some(item => item.order === 2 || item.order === 4) ||
     neighbors.length >= 2 && neighbors.reduce((sum, item) => sum + item.order, 0) >= 3;
-  const angle = neighbors.some(item => item.order === 3) ? Math.PI :
+  const angle = order === 3 || neighbors.some(item => item.order === 3) ? Math.PI :
     planar ? 2 * Math.PI / 3 : 109.5 * Math.PI / 180;
   const angleTerms = neighbors.map(item => {
     const point = xyz(atoms[item.index]);
@@ -56,11 +201,15 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [])
     return { energy, gradient };
   }
   let best = null;
-  for (let seed = 0; seed < 64; seed++) {
+  for (let seed = -1; seed < 64; seed++) {
     const z = 1 - 2 * (seed + 0.5) / 64;
     const turn = seed * Math.PI * (3 - Math.sqrt(5));
     const r = Math.sqrt(1 - z * z);
-    let point = [origin[0] + bond * r * Math.cos(turn), origin[1] + bond * r * Math.sin(turn), origin[2] + bond * z];
+    const direction = seed === -1 && neighbors.length === 1 ?
+      origin.map((value, axis) => (value - xyz(atoms[neighbors[0].index])[axis]) /
+        Math.max(1e-6, length(origin, xyz(atoms[neighbors[0].index])))) :
+      [r * Math.cos(turn), r * Math.sin(turn), z];
+    let point = origin.map((value, axis) => value + bond * direction[axis]);
     let state = evaluate(point);
     for (let iteration = 0; iteration < 60; iteration++) {
       const force = Math.hypot(...state.gradient);

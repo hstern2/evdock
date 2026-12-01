@@ -1,6 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { optimizeLigand } from './ligand-optimize.js';
-import { addAtomPosition } from './ligand-edit.js';
+import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { wiggleLigand } from './ligand-wiggle.js';
 import { optimizePpi } from './ppi-optimize.js';
 
@@ -365,8 +365,17 @@ self.onmessage = event => {
       const group = groups.get(item.id);
       return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
     });
-    const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element, environment);
+    const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element, environment, message.order);
     self.postMessage({ type: 'addLigandAtom', revision: message.revision, id: message.id, position });
+  }
+  if (message.type === 'closeRing') {
+    const environment = message.transforms.flatMap(item => {
+      const group = groups.get(item.id);
+      return group && item.id !== message.id ? worldPoints(group, item.matrix) : [];
+    });
+    const positions = closeRingGeometry(message.atoms, message.bonds, message.start,
+      message.end, message.order, environment);
+    self.postMessage({ type: 'closeRing', revision: message.revision, id: message.id, positions });
   }
   if (message.type === 'optimizePpi') {
     const byId = new Map(message.transforms.map(item => [item.id, item]));
