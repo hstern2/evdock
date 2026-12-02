@@ -1,6 +1,6 @@
 import * as NGL from 'ngl';
 import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color } from 'three';
-import { canCloseRing, canGrow, canSetBondOrder, ligandSdf, removeAtomComponents } from './ligand-edit.js';
+import { alternateRingBonds, canCloseRing, canGrow, canSetBondOrder, ligandSdf, removeAtomComponents } from './ligand-edit.js';
 import { ringTemplates } from './ligand-fragments.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
@@ -17,7 +17,7 @@ document.getElementById('app').innerHTML = [
   '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
   '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div>',
   '</section>',
-  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Draw</strong></div><label class="name-row" id="name-row" hidden>Name<input id="molecule-name" type="text" maxlength="80" aria-label="Molecule name"></label><div class="edit-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div class="edit-row"><button id="erase-atom" title="Erase any ligand atom. Disconnected pieces become separate molecules. Undo restores the edit.">Erase atom</button><button id="save-sdf" title="Save the edited ligand with its bond orders">Save SDF</button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
+  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Draw</strong></div><label class="name-row" id="name-row" hidden>Name<input id="molecule-name" type="text" maxlength="80" aria-label="Molecule name"></label><div class="edit-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div class="edit-row"><button id="erase-atom" title="Erase any ligand atom. Disconnected pieces become separate molecules. Undo restores the edit.">Erase atom</button><button id="alternate-bonds" title="Shift alternating double bonds in aromatic rings" aria-label="Shift ring double bonds"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 11a10 10 0 0 1 18-4m0 0V3m0 4h-4M24 17a10 10 0 0 1-18 4m0 0v4m0-4h4M10 13h8m-8 3h8"/></svg></button><button id="save-sdf" title="Save the edited ligand with its bond orders">Save SDF</button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
   '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
   '<section id="ligand-section" hidden><h2>Ligand contacts</h2><div id="ligand-contacts"></div></section>',
   '<section id="contact-controls" hidden>',
@@ -1320,6 +1320,7 @@ function renderGroups() {
   });
   $('erase-atom').classList.toggle('active', editMode === 'erase');
   $('erase-atom').disabled = drawMode;
+  $('alternate-bonds').disabled = drawMode;
   $('save-sdf').disabled = drawMode;
   $('edit-hint').textContent = drawMode ? 'Click the canvas to place an atom' :
     editMode === 'erase' ? 'Click an atom to erase it' :
@@ -1534,6 +1535,7 @@ function updateHistoryButtons() {
   document.querySelectorAll('[data-element]').forEach(button => { button.disabled = locked; });
   document.querySelectorAll('[data-fragment]').forEach(button => { button.disabled = locked || drawMode; });
   $('erase-atom').disabled = locked || drawMode;
+  $('alternate-bonds').disabled = locked || drawMode;
   $('save-sdf').disabled = locked || drawMode;
   const editing = !!editGroup || drawMode;
   document.querySelectorAll('.group-icon, .group-label, .group-rename').forEach(button => {
@@ -1996,6 +1998,24 @@ document.querySelectorAll('[data-fragment]').forEach(button => button.addEventLi
 $('erase-atom').addEventListener('click', () => {
   editMode = 'erase';
   renderGroups();
+});
+$('alternate-bonds').addEventListener('click', async () => {
+  if (!editGroup || optimizationPending || loadCount || gesture) return;
+  let before, heavy;
+  try { before = ligandGraph(editGroup); heavy = heavyGraph(before); }
+  catch (error) { status(error.message); return; }
+  const bonds = alternateRingBonds(heavy.atoms, heavy.bonds);
+  if (!bonds) { status('No alternate ring bond pattern.'); return; }
+  const group = editGroup, after = { ...before, atoms: heavy.atoms, lines: heavy.lines, bonds };
+  optimizationPending = true;
+  updateHistoryButtons();
+  try {
+    await applyLigandGraph(group, after);
+    recordAction({ type: 'ligandGraph', group, before, after });
+    status('');
+    scoreBoth();
+  } catch (error) { status(error.message); }
+  finally { optimizationPending = false; updateHistoryButtons(); }
 });
 $('save-sdf').addEventListener('click', () => {
   if (!editGroup || optimizationPending) return;

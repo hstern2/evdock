@@ -43,6 +43,95 @@ export function removeAtomComponents(graph, index) {
   });
 }
 
+export function alternateRingBonds(atoms, bonds) {
+  const adjacent = atoms.map(() => []);
+  const validEdges = new Set();
+  bonds.forEach(([a, b, order], edge) => {
+    if ((order === 1 || order === 2) && a >= 0 && b >= 0 && a < atoms.length && b < atoms.length) {
+      adjacent[a].push([b, edge]); adjacent[b].push([a, edge]);
+      validEdges.add(edge);
+    }
+  });
+  const found = atoms.map(() => -1), low = atoms.map(() => 0), bridges = new Set();
+  let visit = 0;
+  function walk(atom, parentEdge = -1) {
+    found[atom] = low[atom] = visit++;
+    for (const [next, edge] of adjacent[atom]) {
+      if (edge === parentEdge) continue;
+      if (found[next] < 0) {
+        walk(next, edge);
+        low[atom] = Math.min(low[atom], low[next]);
+        if (low[next] > found[atom]) bridges.add(edge);
+      } else low[atom] = Math.min(low[atom], found[next]);
+    }
+  }
+  for (let i = 0; i < atoms.length; i++) if (found[i] < 0) walk(i);
+  const ringEdges = bonds.map((_, i) => validEdges.has(i) && !bridges.has(i));
+  const ringAdjacent = atoms.map(() => []);
+  bonds.forEach(([a, b], edge) => {
+    if (ringEdges[edge]) { ringAdjacent[a].push([b, edge]); ringAdjacent[b].push([a, edge]); }
+  });
+  const result = bonds.map(bond => [...bond]), seen = new Set();
+  let changed = false;
+  for (let start = 0; start < atoms.length; start++) {
+    if (seen.has(start) || !ringAdjacent[start].length) continue;
+    const component = [start], edges = new Set();
+    seen.add(start);
+    for (let i = 0; i < component.length; i++) for (const [next, edge] of ringAdjacent[component[i]]) {
+      edges.add(edge);
+      if (!seen.has(next)) { seen.add(next); component.push(next); }
+    }
+    const ringDouble = atoms.map(() => 0);
+    for (const edge of edges) if (bonds[edge][2] === 2) {
+      ringDouble[bonds[edge][0]]++; ringDouble[bonds[edge][1]]++;
+    }
+    const eligible = component.filter(i => {
+      const atom = atoms[i], element = atom.element, charge = atom.formalCharge || 0;
+      const capacity = element === 'N' && charge > 0 ? 4 : element === 'N' && charge < 0 ? 2 :
+        valence[element];
+      const used = bonds.reduce((sum, [a, b, order]) => sum + (a === i || b === i ? order : 0), 0);
+      return (element === 'C' || element === 'N') && ringDouble[i] === 1 &&
+        used - ringDouble[i] + 1 <= capacity;
+    });
+    if (!eligible.length || eligible.length % 2 || eligible.length > 20) continue;
+    const slots = new Map(eligible.map((atom, i) => [atom, i]));
+    const current = [...edges].filter(edge => bonds[edge][2] === 2);
+    if (current.length * 2 !== eligible.length ||
+        current.some(edge => !slots.has(bonds[edge][0]) || !slots.has(bonds[edge][1]))) continue;
+    const options = eligible.map(() => []);
+    for (const edge of edges) {
+      const [a, b] = bonds[edge], i = slots.get(a), j = slots.get(b);
+      if (i === undefined || j === undefined) continue;
+      options[i].push([j, edge]); options[j].push([i, edge]);
+    }
+    const memo = new Map([[0, { score: 0, edge: -1 }]]);
+    function match(mask) {
+      if (memo.has(mask)) return memo.get(mask).score;
+      const first = eligible.findIndex((_, i) => mask & (1 << i));
+      let best = { score: -Infinity, edge: -1 };
+      for (const [other, edge] of options[first]) {
+        if (!(mask & (1 << other))) continue;
+        const score = match(mask ^ (1 << first) ^ (1 << other)) + (bonds[edge][2] === 2 ? 0 : 1);
+        if (score > best.score) best = { score, edge };
+      }
+      memo.set(mask, best);
+      return best.score;
+    }
+    let mask = (1 << eligible.length) - 1;
+    if (match(mask) <= 0) continue;
+    for (const edge of edges) result[edge][2] = 1;
+    while (mask) {
+      const first = eligible.findIndex((_, i) => mask & (1 << i));
+      const edge = memo.get(mask).edge;
+      const [a, b] = bonds[edge], other = slots.get(a) === first ? slots.get(b) : slots.get(a);
+      result[edge][2] = 2;
+      mask ^= (1 << first) | (1 << other);
+    }
+    changed = true;
+  }
+  return changed ? result : null;
+}
+
 export function canCloseRing(atoms, bonds, start, end, order = 1) {
   if (start === end || !atoms[start] || !atoms[end] || bonds.some(([a, b]) =>
     a === start && b === end || a === end && b === start)) return false;
@@ -202,8 +291,15 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
     return { point, distance: Math.sqrt(bond ** 2 + adjacent ** 2 - 2 * bond * adjacent * Math.cos(angle)) };
   });
   const excluded = new Set([anchor, ...neighbors.map(item => item.index)]);
-  const internal = atoms.flatMap((atom, index) => excluded.has(index) ? [] : [atom]);
-  const nearby = environment.filter(atom => length(origin, xyz(atom)) < 8);
+  const internal = atoms.flatMap((atom, index) => excluded.has(index) ? [] :
+    [{ point: xyz(atom), target: radii[element] + (radii[atom.element] || 1.7) - 0.55, strength: 18 }]);
+  const nearby = environment.flatMap(atom => {
+    const point = xyz(atom);
+    if (length(origin, point) >= 8) return [];
+    const coordinated = metal.has(atom.element) && ['N', 'O', 'S'].includes(element);
+    return [{ point, target: coordinated ? 1.75 : radii[element] + (radii[atom.element] || 1.7) - 0.6,
+      strength: 28 }];
+  });
   function evaluate(point) {
     let energy = 0;
     const gradient = [0, 0, 0];
@@ -218,25 +314,32 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
     }
     distanceTerm(origin, bond, 75);
     for (const term of angleTerms) distanceTerm(term.point, term.distance, 18);
-    for (const atom of internal) distanceTerm(xyz(atom), (radii[element] + (radii[atom.element] || 1.7)) - 0.55, 18, true);
-    for (const atom of nearby) {
-      const coordinated = metal.has(atom.element) && ['N', 'O', 'S'].includes(element);
-      distanceTerm(xyz(atom), coordinated ? 1.75 : radii[element] + (radii[atom.element] || 1.7) - 0.6, 28, true);
-    }
+    for (const term of internal) distanceTerm(term.point, term.target, term.strength, true);
+    for (const term of nearby) distanceTerm(term.point, term.target, term.strength, true);
     return { energy, gradient };
   }
-  let best = null;
-  for (let seed = preferred ? -2 : neighbors.length === 1 ? -1 : 0; seed < 64; seed++) {
-    const z = 1 - 2 * (seed + 0.5) / 64;
+  const seeds = [];
+  const sampleCount = 24;
+  for (let seed = preferred ? -2 : neighbors.length === 1 ? -1 : 0; seed < sampleCount; seed++) {
+    const z = 1 - 2 * (seed + 0.5) / sampleCount;
     const turn = seed * Math.PI * (3 - Math.sqrt(5));
     const r = Math.sqrt(1 - z * z);
     const direction = seed === -2 ? preferred : seed === -1 && neighbors.length === 1 ?
       origin.map((value, axis) => (value - xyz(atoms[neighbors[0].index])[axis]) /
         Math.max(1e-6, length(origin, xyz(atoms[neighbors[0].index])))) :
       [r * Math.cos(turn), r * Math.sin(turn), z];
-    let point = origin.map((value, axis) => value + bond * direction[axis]);
+    const point = origin.map((value, axis) => value + bond * direction[axis]);
+    const score = evaluate(point).energy + (preferred ? 2 * (1 - direction.reduce((sum, value, axis) =>
+      sum + value * preferred[axis], 0)) : 0);
+    seeds.push({ point, score, preferred: seed < 0 });
+  }
+  seeds.sort((a, b) => a.score - b.score);
+  const starts = [...seeds.filter(seed => seed.preferred), ...seeds.filter(seed => !seed.preferred).slice(0, 5)];
+  let best = null;
+  for (const start of starts) {
+    let point = start.point;
     let state = evaluate(point);
-    for (let iteration = 0; iteration < 60; iteration++) {
+    for (let iteration = 0; iteration < 48; iteration++) {
       const force = Math.hypot(...state.gradient);
       if (force < 1e-4) break;
       let step = Math.min(0.04, 0.2 / force), next = null;

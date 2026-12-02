@@ -57,16 +57,18 @@ function worldPoints(group, matrix) {
 }
 function editEnvironment(message, centers) {
   const nearby = [], cutoff2 = 14 ** 2;
-  const point = new Vector3();
   for (const item of message.transforms) {
     if (item.id === message.id) continue;
     const group = groups.get(item.id);
     if (!group) continue;
-    const matrix = new Matrix4().fromArray(item.matrix);
-    for (const atom of group.atoms) {
-      point.set(atom.x, atom.y, atom.z).applyMatrix4(matrix);
-      if (centers.some(center => distance2(point, center) < cutoff2))
-        nearby.push({ x: point.x, y: point.y, z: point.z, element: atom.element });
+    const pocket = frame(group, item.matrix), seen = new Set();
+    for (const center of centers) for (const index of neighbors(pocket.grid, center, 2)) {
+      if (seen.has(index)) continue;
+      const atom = pocket.points[index];
+      if (distance2(atom, center) < cutoff2) {
+        seen.add(index);
+        nearby.push(atom);
+      }
     }
   }
   return nearby;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addAtomPosition, canCloseRing, canGrow, canSetBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents } from '../src/ligand-edit.js';
+import { addAtomPosition, alternateRingBonds, canCloseRing, canGrow, canSetBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents } from '../src/ligand-edit.js';
 
 const atom = (x, y, z, element = 'C') => ({ x, y, z, element });
 
@@ -87,4 +87,35 @@ test('ring closure joins two nonbonded atoms with a local geometry relaxation', 
   assert.equal(positions.length, 5);
   assert.ok(Math.abs(Math.hypot(...positions[0].map((v, i) => v - positions[4][i])) - 1.54) < 0.15);
   assert.deepEqual(atoms[0], atom(radius, 0, -0.1));
+});
+
+test('alternating ring bonds switch Kekulé pattern and preserve valence', () => {
+  const atoms = Array.from({ length: 6 }, (_, i) => atom(Math.cos(i), Math.sin(i), 0));
+  const bonds = Array.from({ length: 6 }, (_, i) => [i, (i + 1) % 6, i % 2 ? 1 : 2]);
+  const shifted = alternateRingBonds(atoms, bonds);
+  assert.deepEqual(shifted.map(bond => bond[2]), [1, 2, 1, 2, 1, 2]);
+  assert.deepEqual(alternateRingBonds(atoms, shifted), bonds);
+  assert.equal(alternateRingBonds(atoms, bonds.map(([a, b]) => [a, b, 1])), null);
+  assert.deepEqual(alternateRingBonds([...atoms, atom(3, 0, 0)], [...bonds, [0, 6, 1]]).at(-1), [0, 6, 1]);
+});
+
+test('heteroaromatic and fused rings respect ring chemistry', () => {
+  const pyridine = Array.from({ length: 6 }, (_, i) => atom(Math.cos(i), Math.sin(i), 0, i === 3 ? 'N' : 'C'));
+  const benzene = Array.from({ length: 6 }, (_, i) => [i, (i + 1) % 6, i % 2 ? 1 : 2]);
+  assert.ok(alternateRingBonds(pyridine, benzene));
+  const furan = [atom(0, 0, 0), atom(1, 0, 0), atom(1.5, 1, 0), atom(0.5, 1.6, 0, 'O'), atom(-0.5, 1, 0)];
+  assert.equal(alternateRingBonds(furan, [[0, 1, 1], [1, 2, 2], [2, 3, 1], [3, 4, 1], [4, 0, 2]]), null);
+  const fused = Array.from({ length: 10 }, (_, i) => atom(i, 0, 0));
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0],
+    [5, 6], [6, 7], [7, 8], [8, 9], [9, 4]];
+  const doubled = new Set([0, 2, 4, 7, 9]);
+  const bonds = edges.map(([a, b], i) => [a, b, doubled.has(i) ? 2 : 1]);
+  const shifted = alternateRingBonds(fused, bonds);
+  assert.ok(shifted);
+  assert.equal(shifted.filter(([, , order]) => order === 2).length, 5);
+  assert.ok(fused.every((_, i) => shifted.filter(([a, b, order]) => order === 2 && (a === i || b === i)).length === 1));
+  const partlySaturated = edges.map(([a, b], i) => [a, b, i < 6 ? benzene[i][2] : 1]);
+  const shiftedPart = alternateRingBonds(fused, partlySaturated);
+  assert.ok(shiftedPart);
+  assert.ok(shiftedPart.slice(6).every(([, , order]) => order === 1));
 });
