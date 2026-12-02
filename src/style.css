@@ -44,6 +44,13 @@ button:disabled:hover { background: white; }
 .edit-header { justify-content: space-between; margin-bottom: 9px; }
 .edit-header strong { color: #28455a; font-size: 12px; }
 .edit-header button { padding: 3px 9px; }
+.edit-tool-buttons, #bond-orders { display: flex; gap: 4px; }
+.edit-tool-buttons button, .edit-actions > button { display: grid; place-items: center; width: 30px; height: 29px; padding: 3px; }
+.edit-tool-buttons button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
+.edit-tool-buttons svg, .edit-actions svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.draw-row[hidden], #bond-orders[hidden] { display: none; }
+#bond-orders button { min-width: 29px; padding: 3px; }
+#bond-orders button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
 .edit-row > span:first-child { width: 31px; flex: none; color: #60798b; font-size: 11px; }
 .edit-row #edit-hint { width: auto; color: #60798b; }
 .element-tools { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -53,8 +60,6 @@ button:disabled:hover { background: white; }
 .fragment-row button { font-size: 11px; }
 .fragment-row button svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .fragment-row button svg text { fill: #21618a; stroke: white; stroke-width: 3px; paint-order: stroke fill; font: bold 7px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
-#alternate-bonds { display: grid; place-items: center; width: 36px; flex: none; padding: 3px; }
-#alternate-bonds svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 #edit-hint { margin-top: 5px; color: #60798b; font-size: 11px; }
 #draw-preview { position: absolute; height: 2px; background: #d77818; transform-origin: left center; pointer-events: none; box-shadow: 0 0 2px white; }
 #draw-preview::after { content: ''; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #d77818; border-radius: 50%; background: white; }

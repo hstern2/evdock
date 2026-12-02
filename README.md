@@ -4,7 +4,7 @@ Arrange protein chains and ligands, sketch molecules, and inspect interfaces in 
 
 ## Try it
 
-Load `7AMA` to get two protein chains and a ligand. In **Move**, drag a chain and watch its contacts change. In **Edit**, click the ligand to add atoms or groups, or click empty canvas to start a molecule.
+Load `7AMA` to get two protein chains and a ligand. In **Move**, drag a chain and watch its contacts change. Enter **Edit** to select a ligand atom or bond, or choose the pencil to draw.
 
 ## Controls
 
@@ -12,10 +12,10 @@ Load `7AMA` to get two protein chains and a ligand. In **Move**, drag a chain an
 | --- | --- |
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. Upload or drop PDB, mmCIF, SDF, or MOL files. |
 | Rotate / translate | Drag a structure to rotate it. Right drag or Shift-drag to translate it. Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
-| Draw | In **Edit**, click empty canvas to start a molecule; click an atom to grow it. Drag from an atom to guide growth, or drag between atoms to connect them. This also joins separate molecules. |
-| Edit bonds | Click a bond to cycle valid single, double, and triple orders. The ring-bond icon switches Kekulé patterns when another is available. |
+| Select / delete | In **Edit**, use the arrow to select an atom or bond. The selected item glows gold. Click the trash icon or press Delete. Deleting can split a molecule into separate pieces. |
+| Draw | Choose the pencil. Click empty canvas to start a molecule; click an atom to grow it. Drag between atoms to make a bond, close a ring, or join molecules. |
+| Bond order | Select a bond, then choose 1, 2, or 3. Ring double bonds rearrange automatically when a valid Kekulé pattern satisfies the requested order. |
 | Add groups | Attach OH, NH₂, C=O, COOH, phenyl, cyclohexyl, pyridine, pyrimidine, imidazole, or furan. Click empty canvas to place a standalone ring. |
-| Erase | Erase any ligand atom. Disconnected pieces become separate molecules. |
 | Inspect / refine | Contacts and clashes update as structures move. Turn on distances or use **Optimize** on an interface for local refinement. Protein pairs also show estimated PRODIGY ΔG and buried surface area. |
 
 Added atoms use ideal bond geometry and nearby pocket sterics. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, Fit view, Save SDF, and Export PDB are in the left pane.
@@ -51,6 +51,8 @@ Open the URL printed by Streamlit. Run `npm run build` again after changing the 
 | Ctrl/⌘ Z | Undo |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo |
 | Home or Ctrl/⌘ Home in viewer | Fit view |
-| Escape | Leave Edit |
+| Delete / Backspace in Select | Delete selected atom or bond |
+| 1 / 2 / 3 with a bond selected | Set single / double / triple bond |
+| Escape | Clear selection, then leave Edit |
 
 Text fields keep their normal editing shortcuts.

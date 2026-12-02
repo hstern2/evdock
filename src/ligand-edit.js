@@ -16,12 +16,11 @@ export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   return !!capacity && used + order <= capacity && order <= (valence[addedElement] || 0);
 }
 
-export function removeAtomComponents(graph, index) {
-  if (!Number.isInteger(index) || index < 0 || index >= graph.atoms.length) return null;
+function graphComponents(graph, removedAtom, removedBond) {
   const neighbors = graph.atoms.map(() => []);
-  const bonds = graph.bonds.filter(([a, b]) => a !== index && b !== index);
+  const bonds = graph.bonds.filter(([a, b], i) => a !== removedAtom && b !== removedAtom && i !== removedBond);
   for (const [a, b] of bonds) { neighbors[a].push(b); neighbors[b].push(a); }
-  const seen = new Set([index]), components = [];
+  const seen = new Set(removedAtom < 0 ? [] : [removedAtom]), components = [];
   for (let start = 0; start < graph.atoms.length; start++) {
     if (seen.has(start)) continue;
     const indices = [start];
@@ -43,7 +42,19 @@ export function removeAtomComponents(graph, index) {
   });
 }
 
-export function alternateRingBonds(atoms, bonds) {
+export function removeAtomComponents(graph, index) {
+  return Number.isInteger(index) && index >= 0 && index < graph.atoms.length ?
+    graphComponents(graph, index, -1) : null;
+}
+
+export function removeBondComponents(graph, start, end) {
+  const index = graph.bonds.findIndex(([a, b]) => a === start && b === end || a === end && b === start);
+  return index < 0 ? null : graphComponents(graph, -1, index);
+}
+
+export function matchRingBondOrder(atoms, bonds, targetEdge, requestedOrder) {
+  if (![1, 2].includes(requestedOrder) || ![1, 2].includes(bonds[targetEdge]?.[2]) ||
+      bonds[targetEdge][2] === requestedOrder) return null;
   const adjacent = atoms.map(() => []);
   const validEdges = new Set();
   bonds.forEach(([a, b, order], edge) => {
@@ -72,7 +83,6 @@ export function alternateRingBonds(atoms, bonds) {
     if (ringEdges[edge]) { ringAdjacent[a].push([b, edge]); ringAdjacent[b].push([a, edge]); }
   });
   const result = bonds.map(bond => [...bond]), seen = new Set();
-  let changed = false;
   for (let start = 0; start < atoms.length; start++) {
     if (seen.has(start) || !ringAdjacent[start].length) continue;
     const component = [start], edges = new Set();
@@ -81,6 +91,7 @@ export function alternateRingBonds(atoms, bonds) {
       edges.add(edge);
       if (!seen.has(next)) { seen.add(next); component.push(next); }
     }
+    if (!edges.has(targetEdge)) continue;
     const ringDouble = atoms.map(() => 0);
     for (const edge of edges) if (bonds[edge][2] === 2) {
       ringDouble[bonds[edge][0]]++; ringDouble[bonds[edge][1]]++;
@@ -99,9 +110,12 @@ export function alternateRingBonds(atoms, bonds) {
     if (current.length * 2 !== eligible.length ||
         current.some(edge => !slots.has(bonds[edge][0]) || !slots.has(bonds[edge][1]))) continue;
     const options = eligible.map(() => []);
+    const [targetA, targetB] = bonds[targetEdge];
     for (const edge of edges) {
       const [a, b] = bonds[edge], i = slots.get(a), j = slots.get(b);
       if (i === undefined || j === undefined) continue;
+      if (edge === targetEdge && requestedOrder === 1 || requestedOrder === 2 &&
+          edge !== targetEdge && (a === targetA || a === targetB || b === targetA || b === targetB)) continue;
       options[i].push([j, edge]); options[j].push([i, edge]);
     }
     const memo = new Map([[0, { score: 0, edge: -1 }]]);
@@ -111,14 +125,14 @@ export function alternateRingBonds(atoms, bonds) {
       let best = { score: -Infinity, edge: -1 };
       for (const [other, edge] of options[first]) {
         if (!(mask & (1 << other))) continue;
-        const score = match(mask ^ (1 << first) ^ (1 << other)) + (bonds[edge][2] === 2 ? 0 : 1);
+        const score = match(mask ^ (1 << first) ^ (1 << other)) + (bonds[edge][2] === 2 ? 1 : 0);
         if (score > best.score) best = { score, edge };
       }
       memo.set(mask, best);
       return best.score;
     }
     let mask = (1 << eligible.length) - 1;
-    if (match(mask) <= 0) continue;
+    if (!Number.isFinite(match(mask))) return null;
     for (const edge of edges) result[edge][2] = 1;
     while (mask) {
       const first = eligible.findIndex((_, i) => mask & (1 << i));
@@ -127,9 +141,9 @@ export function alternateRingBonds(atoms, bonds) {
       result[edge][2] = 2;
       mask ^= (1 << first) | (1 << other);
     }
-    changed = true;
+    return result;
   }
-  return changed ? result : null;
+  return null;
 }
 
 export function canCloseRing(atoms, bonds, start, end, order = 1) {
