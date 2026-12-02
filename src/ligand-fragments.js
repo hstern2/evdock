@@ -5,6 +5,14 @@ const xyz = atom => [atom.x, atom.y, atom.z];
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = a => a.map(value => value / Math.max(1e-8, Math.hypot(...a)));
+export const ringTemplates = {
+  phenyl: { elements: ['C', 'C', 'C', 'C', 'C', 'C'], doubles: [1, 3, 5], side: 1.4 },
+  pyridine: { elements: ['C', 'C', 'C', 'N', 'C', 'C'], doubles: [1, 3, 5], side: 1.4 },
+  pyrimidine: { elements: ['C', 'C', 'N', 'C', 'N', 'C'], doubles: [1, 3, 5], side: 1.4 },
+  imidazole: { elements: ['C', 'N', 'C', 'C', 'N'], doubles: [0, 2], side: 1.4 },
+  furan: { elements: ['C', 'C', 'C', 'O', 'C'], doubles: [1, 4], side: 1.4 },
+  cyclohexyl: { elements: ['C', 'C', 'C', 'C', 'C', 'C'], doubles: [], side: 1.54 }
+};
 
 export function buildFragment(atoms, bonds, anchor, kind, environment = [], preferred = null) {
   const nextAtoms = atoms.map(atom => ({ ...atom })), nextBonds = bonds.map(bond => [...bond]);
@@ -27,16 +35,17 @@ export function buildFragment(atoms, bonds, anchor, kind, environment = [], pref
     if (carbon < 0 || add(carbon, 'O', 2) < 0 || add(carbon, 'O', 1) < 0) return null;
     return { atoms: nextAtoms, bonds: nextBonds };
   }
-  if (kind !== 'phenyl' && kind !== 'cyclohexyl') return null;
+  const ring = ringTemplates[kind];
+  if (!ring) return null;
   const first = add(anchor, 'C', 1, preferred);
   if (first < 0) return null;
   const direction = unit(xyz(nextAtoms[first]).map((value, axis) => value - xyz(nextAtoms[anchor])[axis]));
   const reference = Math.abs(direction[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
   const across = unit(cross(direction, reference));
   const normal = unit(cross(direction, across));
-  const aromatic = kind === 'phenyl';
-  const height = aromatic ? 0 : 0.35;
-  const ringRadius = aromatic ? 1.4 : Math.sqrt(1.54 ** 2 - (2 * height) ** 2);
+  const height = kind === 'cyclohexyl' ? 0.35 : 0;
+  const ringRadius = (height ? Math.sqrt(ring.side ** 2 - (2 * height) ** 2) : ring.side) /
+    (2 * Math.sin(Math.PI / ring.elements.length));
   const base = xyz(nextAtoms[first]);
   const existing = nextAtoms.slice(0, first).filter((_, i) => i !== anchor);
   const surroundings = existing.concat(environment.filter(atom => distance(xyz(atom), base) < 8));
@@ -46,23 +55,24 @@ export function buildFragment(atoms, bonds, anchor, kind, environment = [], pref
     const side = across.map((value, axis) => value * Math.cos(angle) + normal[axis] * Math.sin(angle));
     const out = normal.map((value, axis) => value * Math.cos(angle) - across[axis] * Math.sin(angle));
     const center = base.map((value, axis) => value + ringRadius * direction[axis]);
-    const ring = Array.from({ length: 5 }, (_, offset) => {
-      const theta = (offset + 1) * Math.PI / 3;
+    const placed = Array.from({ length: ring.elements.length - 1 }, (_, offset) => {
+      const theta = (offset + 1) * 2 * Math.PI / ring.elements.length;
       const point = center.map((value, axis) => value - ringRadius * Math.cos(theta) * direction[axis] +
         ringRadius * Math.sin(theta) * side[axis] +
         height * (Math.cos(3 * theta) - 1) * out[axis]);
-      return { x: point[0], y: point[1], z: point[2], element: 'C' };
+      return { x: point[0], y: point[1], z: point[2], element: ring.elements[offset + 1] };
     });
     let score = 0;
-    for (const atom of ring) for (const other of surroundings) {
-      const limit = radius.C + (radius[other.element] || 1.7) - 0.55;
+    for (const atom of placed) for (const other of surroundings) {
+      const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 0.55;
       const overlap = Math.max(0, limit - distance(xyz(atom), xyz(other)));
       score += overlap * overlap;
     }
-    if (!best || score < best.score) best = { ring, score };
+    if (!best || score < best.score) best = { placed, score };
   }
-  nextAtoms.push(...best.ring);
-  for (let offset = 0; offset < 6; offset++)
-    nextBonds.push([first + offset, first + (offset + 1) % 6, aromatic && offset % 2 ? 2 : 1]);
+  nextAtoms.push(...best.placed);
+  for (let offset = 0; offset < ring.elements.length; offset++)
+    nextBonds.push([first + offset, first + (offset + 1) % ring.elements.length,
+      ring.doubles.includes(offset) ? 2 : 1]);
   return { atoms: nextAtoms, bonds: nextBonds };
 }

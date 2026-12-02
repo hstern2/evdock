@@ -1,6 +1,7 @@
 import * as NGL from 'ngl';
 import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color } from 'three';
-import { canCloseRing, canGrow, canSetBondOrder, ligandSdf, removeTerminalAtom } from './ligand-edit.js';
+import { canCloseRing, canGrow, canSetBondOrder, ligandSdf, removeAtomComponents } from './ligand-edit.js';
+import { ringTemplates } from './ligand-fragments.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
 
@@ -16,7 +17,7 @@ document.getElementById('app').innerHTML = [
   '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
   '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div>',
   '</section>',
-  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Draw</strong></div><label class="name-row" id="name-row" hidden>Name<input id="molecule-name" type="text" maxlength="80" aria-label="Molecule name"></label><div class="edit-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button></div></div><div class="edit-row"><button id="erase-atom" title="Click a terminal ligand atom to remove it. Undo restores it.">Erase atom</button><button id="save-sdf" title="Save the edited ligand with its bond orders">Save SDF</button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
+  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Draw</strong></div><label class="name-row" id="name-row" hidden>Name<input id="molecule-name" type="text" maxlength="80" aria-label="Molecule name"></label><div class="edit-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div class="edit-row"><button id="erase-atom" title="Erase any ligand atom. Disconnected pieces become separate molecules. Undo restores the edit.">Erase atom</button><button id="save-sdf" title="Save the edited ligand with its bond orders">Save SDF</button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
   '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
   '<section id="ligand-section" hidden><h2>Ligand contacts</h2><div id="ligand-contacts"></div></section>',
   '<section id="contact-controls" hidden>',
@@ -26,6 +27,25 @@ document.getElementById('app').innerHTML = [
 ].join('');
 
 const $ = id => document.getElementById(id);
+for (const button of document.querySelectorAll('[data-fragment]')) {
+  const ring = ringTemplates[button.dataset.fragment];
+  if (!ring) continue;
+  const { elements, doubles } = ring;
+  const points = [...elements].map((_, i) => {
+    const angle = -Math.PI / 2 + i * 2 * Math.PI / elements.length;
+    return [14 + 10 * Math.cos(angle), 14 + 10 * Math.sin(angle)];
+  });
+  const outline = points.map(point => point.map(value => value.toFixed(1)).join(',')).join(' ');
+  const inner = doubles.map(i => {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const p = [a, b].map(([x, y]) => [x + (14 - x) * 0.24, y + (14 - y) * 0.24]);
+    return `<path d="M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}L${p[1][0].toFixed(1)} ${p[1][1].toFixed(1)}"/>`;
+  }).join('');
+  const labels = [...elements].map((element, i) => element === 'C' ? '' :
+    `<text x="${points[i][0].toFixed(1)}" y="${points[i][1].toFixed(1)}">${element}</text>`).join('');
+  button.innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true"><polygon points="${outline}"/>${inner}${labels}</svg>`;
+  button.setAttribute('aria-label', button.title);
+}
 const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1, tooltip: false });
 stage.keyControls.clear();
 stage.setParameters({ cameraType: 'perspective', clipNear: 0, clipDist: 0.1 });
@@ -637,17 +657,43 @@ async function eraseLigandAtom(group, pickedIndex) {
   catch (error) { status(error.message); return; }
   const index = heavy.index.get(pickedIndex);
   if (index === undefined) { status('Choose a ligand heavy atom.'); return; }
-  const trimmed = removeTerminalAtom(heavy, index);
-  if (!trimmed) { status('Choose a terminal ligand atom.'); return; }
-  const after = { ...before, ...trimmed };
+  const parts = removeAtomComponents(heavy, index);
+  if (!parts) return;
+  if (!parts.length) {
+    const state = removeGroup(group);
+    if (state) recordAction({ type: 'delete', group, ...state });
+    return;
+  }
+  const after = { ...before, ...parts[0] };
+  const fragments = parts.slice(1).map((part, i) => ({
+    name: `${group.name} fragment ${i + 2}`,
+    sdf: ligandSdf(part.atoms.map(atom => {
+      const point = world(group, atom);
+      return { x: point.x, y: point.y, z: point.z, element: atom.element,
+        formalCharge: atom.formalCharge };
+    }), part.bonds, `${group.name} fragment ${i + 2}`)
+  }));
   optimizationPending = true;
   updateHistoryButtons();
+  const children = [];
   try {
     await applyLigandGraph(group, after);
-    recordAction({ type: 'ligandGraph', group, before, after });
+    for (const fragment of fragments) {
+      const child = (await addStructure(fragment.sdf, fragment.name, 'sdf', false))[0];
+      child.name = fragment.name;
+      child.renamed = true;
+      children.push({ group: child, index: groups.indexOf(child) });
+    }
+    recordAction(fragments.length ? { type: 'splitLigand', group, before, after, children } :
+      { type: 'ligandGraph', group, before, after });
+    renderGroups();
     status('');
     scoreBoth();
-  } catch (error) { status(error.message); }
+  } catch (error) {
+    for (const child of children) removeGroup(child.group);
+    if (children.length || fragments.length) await applyLigandGraph(group, before).catch(() => {});
+    status(error.message);
+  }
   finally {
     optimizationPending = false;
     updateHistoryButtons();
@@ -1276,7 +1322,7 @@ function renderGroups() {
   $('erase-atom').disabled = drawMode;
   $('save-sdf').disabled = drawMode;
   $('edit-hint').textContent = drawMode ? 'Click the canvas to place an atom' :
-    editMode === 'erase' ? 'Click a terminal atom' :
+    editMode === 'erase' ? 'Click an atom to erase it' :
       editFragment ? 'Drag from an atom to add ' + editFragment :
         'Drag to draw or join atoms · click a bond to change order';
 }
@@ -1546,6 +1592,24 @@ function restoreLigandGraph(action, side, rollback) {
     updateHistoryButtons();
   });
 }
+function restoreSplitLigand(action, side, rollback) {
+  optimizationPending = true;
+  updateHistoryButtons();
+  void applyLigandGraph(action.group, action[side]).then(() => {
+    if (side === 'before') for (const child of [...action.children].reverse())
+      Object.assign(child, removeGroup(child.group));
+    else for (const child of action.children) restoreGroup(child);
+    displayedPairs = [];
+    renderInterfaces(displayedPairs);
+    scoreBoth();
+  }).catch(error => {
+    historyIndex += rollback;
+    status(error.message);
+  }).finally(() => {
+    optimizationPending = false;
+    updateHistoryButtons();
+  });
+}
 function undo() {
   if (!historyIndex || loadCount || gesture || optimizationPending) return;
   const action = history[--historyIndex];
@@ -1559,6 +1623,7 @@ function undo() {
   else if (action.type === 'visibility') applyVisibility(action.group, action.before);
   else if (action.type === 'atoms') restoreAtoms(action.changes, 'before');
   else if (action.type === 'ligandGraph') restoreLigandGraph(action, 'before', 1);
+  else if (action.type === 'splitLigand') restoreSplitLigand(action, 'before', 1);
   else restore(action.before, action.preservesInterfaces);
   updateHistoryButtons();
 }
@@ -1575,6 +1640,7 @@ function redo() {
   else if (action.type === 'visibility') applyVisibility(action.group, action.after);
   else if (action.type === 'atoms') restoreAtoms(action.changes, 'after');
   else if (action.type === 'ligandGraph') restoreLigandGraph(action, 'after', -1);
+  else if (action.type === 'splitLigand') restoreSplitLigand(action, 'after', -1);
   else restore(action.after, action.preservesInterfaces);
   updateHistoryButtons();
 }

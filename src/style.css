@@ -51,6 +51,8 @@ button:disabled:hover { background: white; }
 #edit-tools .edit-row:nth-of-type(2) .element-tools { gap: 3px; }
 .fragment-row .element-tools { gap: 3px; }
 .fragment-row button { font-size: 11px; }
+.fragment-row button svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fragment-row button svg text { fill: #21618a; stroke: white; stroke-width: 3px; paint-order: stroke fill; font: bold 7px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
 #edit-hint { margin-top: 5px; color: #60798b; font-size: 11px; }
 #draw-preview { position: absolute; height: 2px; background: #d77818; transform-origin: left center; pointer-events: none; box-shadow: 0 0 2px white; }
 #draw-preview::after { content: ''; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #d77818; border-radius: 50%; background: white; }

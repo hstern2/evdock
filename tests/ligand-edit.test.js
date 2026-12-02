@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addAtomPosition, canCloseRing, canGrow, canSetBondOrder, closeRingGeometry, ligandSdf, removeTerminalAtom } from '../src/ligand-edit.js';
+import { addAtomPosition, canCloseRing, canGrow, canSetBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents } from '../src/ligand-edit.js';
 
 const atom = (x, y, z, element = 'C') => ({ x, y, z, element });
 
@@ -62,14 +62,17 @@ test('bond click can increase order while keeping valid valence and geometry', (
   assert.equal(canSetBondOrder([atom(0, 0, 0, 'O'), atoms[1]], bonds, 0, 1, 3), false);
 });
 
-test('terminal atom removal remaps bonds without changing remaining coordinates', () => {
+test('erasing an atom keeps connected pieces and remaps their bonds', () => {
   const graph = { atoms: [atom(0, 0, 0), atom(1.54, 0, 0), atom(2.9, 0, 0)],
     lines: ['a', 'b', 'c'], bonds: [[0, 1, 1], [1, 2, 2]] };
-  assert.equal(removeTerminalAtom(graph, 1), null);
-  const trimmed = removeTerminalAtom(graph, 0);
+  const pieces = removeAtomComponents(graph, 1);
+  assert.deepEqual(pieces.map(piece => piece.lines), [['a'], ['c']]);
+  const [trimmed] = removeAtomComponents(graph, 0);
   assert.deepEqual(trimmed.atoms, [graph.atoms[1], graph.atoms[2]]);
   assert.deepEqual(trimmed.lines, ['b', 'c']);
   assert.deepEqual(trimmed.bonds, [[0, 1, 2]]);
+  assert.deepEqual(removeAtomComponents({ atoms: [graph.atoms[0]], lines: ['a'], bonds: [] }, 0), []);
+  assert.equal(removeAtomComponents(graph, 3), null);
   assert.equal(graph.atoms.length, 3);
 });
 

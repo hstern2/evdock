@@ -16,17 +16,31 @@ export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   return !!capacity && used + order <= capacity && order <= (valence[addedElement] || 0);
 }
 
-export function removeTerminalAtom(graph, index) {
-  if (index < 0 || index >= graph.atoms.length || graph.atoms.length < 2) return null;
-  if (graph.bonds.filter(([a, b]) => a === index || b === index).length > 1) return null;
-  const remap = old => old > index ? old - 1 : old;
-  return {
-    ...graph,
-    atoms: graph.atoms.filter((_, i) => i !== index),
-    lines: graph.lines.filter((_, i) => i !== index),
-    bonds: graph.bonds.flatMap(([a, b, order]) => a === index || b === index ? [] :
-      [[remap(a), remap(b), order]])
-  };
+export function removeAtomComponents(graph, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= graph.atoms.length) return null;
+  const neighbors = graph.atoms.map(() => []);
+  const bonds = graph.bonds.filter(([a, b]) => a !== index && b !== index);
+  for (const [a, b] of bonds) { neighbors[a].push(b); neighbors[b].push(a); }
+  const seen = new Set([index]), components = [];
+  for (let start = 0; start < graph.atoms.length; start++) {
+    if (seen.has(start)) continue;
+    const indices = [start];
+    seen.add(start);
+    for (let i = 0; i < indices.length; i++) for (const next of neighbors[indices[i]])
+      if (!seen.has(next)) { seen.add(next); indices.push(next); }
+    indices.sort((a, b) => a - b);
+    components.push(indices);
+  }
+  components.sort((a, b) => b.length - a.length || a[0] - b[0]);
+  return components.map(indices => {
+    const remap = new Map(indices.map((old, i) => [old, i]));
+    return {
+      atoms: indices.map(i => graph.atoms[i]),
+      lines: indices.map(i => graph.lines[i]),
+      bonds: bonds.flatMap(([a, b, order]) => remap.has(a) && remap.has(b) ?
+        [[remap.get(a), remap.get(b), order]] : [])
+    };
+  });
 }
 
 export function canCloseRing(atoms, bonds, start, end, order = 1) {
