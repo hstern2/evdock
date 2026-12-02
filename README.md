@@ -4,13 +4,13 @@ Arrange protein chains and ligands, sketch molecules, and inspect interfaces in 
 
 ## Try it
 
-Fetch `7AMA` to load two protein chains and a ligand. In **Move**, drag a chain and watch its contacts change. In **Edit**, click the ligand to add atoms or groups, or click empty canvas to start a molecule.
+Load `7AMA` to get two protein chains and a ligand. In **Move**, drag a chain and watch its contacts change. In **Edit**, click the ligand to add atoms or groups, or click empty canvas to start a molecule.
 
 ## Controls
 
 | Action | How |
 | --- | --- |
-| Load structures | Fetch a PDB ID, protein or molecule name, PubChem CID, or SMILES. Upload or drop PDB, mmCIF, SDF, or MOL files. |
+| Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. Upload or drop PDB, mmCIF, SDF, or MOL files. |
 | Rotate / translate | Drag a structure to rotate it. Right drag or Shift-drag to translate it. Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
 | Draw | In **Edit**, click empty canvas to start a molecule; click an atom to grow it. Drag from an atom to guide growth, or drag between atoms to connect them. This also joins separate molecules. |
 | Edit bonds | Click a bond to cycle valid single, double, and triple orders. The ring-bond icon switches Kekulé patterns when another is available. |
@@ -47,7 +47,7 @@ Open the URL printed by Streamlit. Run `npm run build` again after changing the 
 
 | Keys | Action |
 | --- | --- |
-| Enter in Fetch | Load the query |
+| Enter in Load field | Load the query |
 | Ctrl/⌘ Z | Undo |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo |
 | Home or Ctrl/⌘ Home in viewer | Fit view |

@@ -10,7 +10,7 @@ document.getElementById('app').innerHTML = [
   '<h1>EvDock</h1>',
   '<section class="tool-modes" role="group" aria-label="Tool"><button id="move-mode" class="active" aria-pressed="true" title="Move objects or the view">Move</button><button id="edit-mode" aria-pressed="false" title="Edit a ligand or draw a molecule">Edit</button></section>',
   '<section><h2>Structures</h2>',
-  '<div class="load-row"><input id="fetch-input" aria-label="PDB ID, protein or molecule name, CID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES" placeholder="PDB ID, name, CID or SMILES"><button id="fetch">Fetch</button></div>',
+  '<div class="load-row"><input id="fetch-input" aria-label="PDB ID, protein or molecule name, CID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES" placeholder="PDB ID, name, CID or SMILES"><button id="fetch">Load</button></div>',
   '<div id="search-results" hidden></div>',
   '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
