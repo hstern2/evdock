@@ -14,6 +14,35 @@ export const ringTemplates = {
   cyclohexyl: { elements: ['C', 'C', 'C', 'C', 'C', 'C'], doubles: [], side: 1.54 }
 };
 
+export function standaloneRing(kind, center, right, up, environment = []) {
+  const ring = ringTemplates[kind];
+  if (!ring) return null;
+  const normal = unit(cross(right, up));
+  const height = kind === 'cyclohexyl' ? 0.35 : 0;
+  const ringRadius = (height ? Math.sqrt(ring.side ** 2 - (2 * height) ** 2) : ring.side) /
+    (2 * Math.sin(Math.PI / ring.elements.length));
+  const nearby = environment.filter(atom => distance(xyz(atom), center) < 8);
+  let best = null;
+  for (let turn = 0; turn < 16; turn++) for (const lift of [-0.6, 0, 0.6]) {
+    const atoms = ring.elements.map((element, i) => {
+      const angle = 2 * Math.PI * (i / ring.elements.length + turn / 16);
+      const depth = lift + height * (i % 2 ? -1 : 1);
+      const point = center.map((value, axis) => value + ringRadius * Math.cos(angle) * right[axis] +
+        ringRadius * Math.sin(angle) * up[axis] + depth * normal[axis]);
+      return { x: point[0], y: point[1], z: point[2], element };
+    });
+    let score = lift * lift * 0.2;
+    for (const atom of atoms) for (const other of nearby) {
+      const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 0.6;
+      const overlap = Math.max(0, limit - distance(xyz(atom), xyz(other)));
+      score += overlap * overlap;
+    }
+    if (!best || score < best.score) best = { atoms, score };
+  }
+  return { atoms: best.atoms, bonds: ring.elements.map((_, i) =>
+    [i, (i + 1) % ring.elements.length, ring.doubles.includes(i) ? 2 : 1]) };
+}
+
 export function buildFragment(atoms, bonds, anchor, kind, environment = [], preferred = null) {
   const nextAtoms = atoms.map(atom => ({ ...atom })), nextBonds = bonds.map(bond => [...bond]);
   function add(parent, element, order = 1, direction = null) {

@@ -1,7 +1,8 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { optimizeLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
-import { buildFragment } from './ligand-fragments.js';
+import { joinLigandPose } from './ligand-join.js';
+import { buildFragment, standaloneRing } from './ligand-fragments.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -388,6 +389,19 @@ self.onmessage = event => {
     const result = buildFragment(message.atoms, message.bonds, message.anchor,
       message.fragment, environment, message.preferred);
     self.postMessage({ type: 'addFragment', revision: message.revision, id: message.id, result });
+  }
+  if (message.type === 'joinLigands') {
+    const environment = editEnvironment({ ...message, transforms: message.transforms.filter(item =>
+      item.id !== message.bId) }, [message.aAtoms[message.aIndex]]);
+    const atoms = joinLigandPose(message.aAtoms, message.aBonds, message.aIndex,
+      message.bAtoms, message.bBonds, message.bIndex, environment);
+    self.postMessage({ type: message.type, revision: message.revision, id: message.id,
+      bId: message.bId, atoms });
+  }
+  if (message.type === 'placeRing') {
+    const environment = editEnvironment(message, [{ x: message.center[0], y: message.center[1], z: message.center[2] }]);
+    const result = standaloneRing(message.kind, message.center, message.right, message.up, environment);
+    self.postMessage({ type: message.type, revision: message.revision, result });
   }
   if (message.type === 'closeRing' || message.type === 'editBondOrder') {
     const environment = editEnvironment(message, [message.atoms[message.start], message.atoms[message.end]]);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFragment } from '../src/ligand-fragments.js';
+import { buildFragment, standaloneRing } from '../src/ligand-fragments.js';
 
 const carbon = { x: 0, y: 0, z: 0, element: 'C' };
 const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -28,6 +28,14 @@ test('heteroaromatic ring templates have normal valence and closed geometry', ()
     assert.ok(bonds.slice(1).every(([a, b]) => Math.abs(length(atoms[a], atoms[b]) - 1.4) < 0.03), kind);
     assert.equal(bonds.filter(([, , order]) => order === 2).length, kind === 'pyridine' || kind === 'pyrimidine' ? 3 : 2);
   }
+});
+
+test('a ring template can start a molecule on the canvas', () => {
+  const ring = standaloneRing('pyridine', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  assert.equal(ring.atoms.length, 6);
+  assert.equal(ring.bonds.length, 6);
+  assert.equal(ring.atoms.filter(atom => atom.element === 'N').length, 1);
+  assert.ok(ring.bonds.every(([a, b]) => Math.abs(length(ring.atoms[a], ring.atoms[b]) - 1.4) < 0.03));
 });
 
 test('six membered ring templates have bonded geometry and expected orders', () => {
