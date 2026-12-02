@@ -1,6 +1,24 @@
 # EvDock
 
-Fast, browser-side 3D editor for protein complexes and ligands. Streamlit serves the app; viewing, editing, contacts, and local optimization run in JavaScript.
+Arrange protein chains and ligands, sketch molecules, and inspect interfaces in one responsive 3D view. Editing and calculations run in your browser.
+
+## Try it
+
+Fetch `7AMA` to load two protein chains and a ligand. In **Move**, drag a chain and watch its contacts change. In **Edit**, click the ligand to add atoms or groups, or click empty canvas to start a molecule.
+
+## Controls
+
+| Action | How |
+| --- | --- |
+| Load structures | Fetch a PDB ID, protein or molecule name, PubChem CID, or SMILES. Upload or drop PDB, mmCIF, SDF, or MOL files. |
+| Rotate / translate | Drag a structure to rotate it. Right drag or Shift-drag to translate it. Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
+| Draw | In **Edit**, click empty canvas to start a molecule; click an atom to grow it. Drag from an atom to guide growth, or drag between atoms to connect them. This also joins separate molecules. |
+| Edit bonds | Click a bond to cycle valid single, double, and triple orders. The ring-bond icon switches Kekulé patterns when another is available. |
+| Add groups | Attach OH, NH₂, C=O, COOH, phenyl, cyclohexyl, pyridine, pyrimidine, imidazole, or furan. Click empty canvas to place a standalone ring. |
+| Erase | Erase any ligand atom. Disconnected pieces become separate molecules. |
+| Inspect / refine | Contacts and clashes update as structures move. Turn on distances or use **Optimize** on an interface for local refinement. Protein pairs also show estimated PRODIGY ΔG and buried surface area. |
+
+Added atoms use ideal bond geometry and nearby pocket sterics. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, Fit view, Save SDF, and Export PDB are in the left pane.
 
 ## Run on Linux
 
@@ -11,7 +29,7 @@ sudo apt update
 sudo apt install -y git python3 python3-venv python3-pip nodejs npm
 ```
 
-If `node --version` reports less than 18, install a newer Node.js release. Then:
+If `node --version` is below 18, install a newer Node.js release. Then:
 
 ```bash
 git clone https://github.com/OrogenTX/evdock.git
@@ -23,18 +41,7 @@ npm run build
 .venv/bin/streamlit run app.py
 ```
 
-Open the URL printed by Streamlit. Rebuild with `npm run build` after changing the JavaScript.
-
-## Use
-
-- **Load:** Fetch a PDB ID, protein or molecule name, PubChem CID, or SMILES. Upload or drop PDB, mmCIF, SDF, or MOL files.
-- **Move:** Drag a structure to rotate it; right drag or Shift-drag to translate it. Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. Double click a ligand or empty canvas to enter Edit.
-- **Edit:** Click empty canvas to start a molecule. Click an atom to grow it; drag from an atom to guide growth. Drag between atoms to close a ring or join two molecules. Click a bond to cycle valid single, double, and triple orders.
-- **Templates:** Add OH, NH₂, C=O, COOH, phenyl, cyclohexyl, pyridine, pyrimidine, imidazole, or furan. Click empty canvas to place a ring. The ring-bond icon switches to another valid Kekulé pattern when available.
-- **Erase:** Remove any ligand atom. Disconnected pieces become separate molecules. Rename, hide, delete, and undo changes from the left pane. Save an edited ligand as SDF or export the scene as PDB.
-- **Interfaces:** Contact lines, clash marks, and optional distances update as structures move. Protein pairs show estimated PRODIGY ΔG and buried surface area. Each interface has a local **Optimize** action.
-
-Atoms and groups attached to a ligand use ideal bond geometry and nearby pocket sterics, with other structures fixed. Joining molecules moves the second molecule as a rigid unit. Interface and geometry calculations approximate local interactions.
+Open the URL printed by Streamlit. Run `npm run build` again after changing the JavaScript.
 
 ## Shortcuts
 
