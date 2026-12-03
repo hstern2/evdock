@@ -263,7 +263,6 @@ let pendingFragment = null;
 let pendingJoin = null;
 let pendingPlacedFragment = null;
 let optimizingPairKey = null;
-let optimizationNotice = null;
 let displayedPairs = [];
 let displayedTransforms = [];
 let overlayLines = [];
@@ -272,7 +271,7 @@ const distanceLabels = [];
 const clashMarkers = [];
 
 function groupColor(group) {
-  return hovered === group ? '#43b5cc' : group.baseColor;
+  return hovered === group && !editGroup && !drawMode ? '#43b5cc' : group.baseColor;
 }
 function groupLabel(group) {
   if (group.renamed) return group.name;
@@ -294,7 +293,7 @@ function stickColor(group, element) {
 }
 function colorGroup(group) {
   if (!group?.representation) return;
-  const ligandScheme = hovered === group ? ligandHover : ligandColors;
+  const ligandScheme = hovered === group && !editGroup && !drawMode ? ligandHover : ligandColors;
   group.representation.setColor(group.type === 'ligand' ? ligandScheme : groupColor(group));
   let changed = false;
   for (let i = 0; i < stickOwners.length; i++) {
@@ -332,10 +331,12 @@ function hoverGroup(group) {
   if (hovered === group) return;
   const previous = hovered;
   hovered = group;
-  colorGroup(previous);
-  colorGroup(group);
+  if (!editGroup && !drawMode) {
+    colorGroup(previous);
+    colorGroup(group);
+  }
   for (const item of groups) {
-    item.row?.classList.toggle('hovered', item === group);
+    item.row?.classList.toggle('hovered', !editGroup && !drawMode && item === group);
   }
   updatePointerCursor();
 }
@@ -344,7 +345,7 @@ stage.signals.hovered.add(pick => {
     const group = groups.find(item => item.component === pick?.component) || null;
     if (group === hovered) updatePointerCursor();
     else hoverGroup(group);
-    showEditPreview(editTool === 'erase' ? editTarget(pick) : null);
+    showEditPreview(editGroup || drawMode ? editTarget(pick) : null);
   }
 });
 
@@ -728,6 +729,7 @@ async function applyLigandGraph(group, graph) {
 function stopEditing(render = true) {
   editGroup = null;
   drawMode = false;
+  colorGroup(hovered);
   drawCandidate = null;
   showEditPreview(null);
   $('draw-preview').hidden = true;
@@ -738,6 +740,7 @@ function startEditing(group) {
   if (editGroup && editGroup !== group) stopEditing(false);
   drawMode = false;
   editGroup = group;
+  colorGroup(hovered);
   editTool = 'draw';
   showEditPreview(null);
   editElement = 'C';
@@ -748,6 +751,7 @@ function startEditing(group) {
 function startDrawing(tool = 'draw') {
   stopEditing(false);
   drawMode = true;
+  colorGroup(hovered);
   editTool = tool;
   editElement = 'C';
   editFragment = null;
@@ -1170,7 +1174,6 @@ function nextLigandOptimization() {
   finishOptimization(changes.length > 0, unavailable);
 }
 function finishOptimization(changed, unavailable = 0) {
-  const pairKey = optimizingPairKey;
   optimizingPairKey = null;
   optimizationPending = false;
   if (!loadCount) $('fetch').disabled = false;
@@ -1181,14 +1184,7 @@ function finishOptimization(changed, unavailable = 0) {
   } else {
     if (unavailable) status('Ligand bond data is unavailable.');
     renderedRevision = analysisRevision;
-    optimizationNotice = pairKey;
     renderInterfaces(displayedPairs);
-    setTimeout(() => {
-      if (optimizationNotice === pairKey) {
-        optimizationNotice = null;
-        renderInterfaces(displayedPairs);
-      }
-    }, 1800);
   }
   updateHistoryButtons();
 }
@@ -1294,8 +1290,7 @@ function renderInterfaces(pairs) {
     const button = document.createElement('button');
     button.className = 'pair-optimize';
     const pairKey = `${pair.a}|${pair.b}`;
-    button.textContent = optimizationPending && optimizingPairKey === pairKey ? 'Optimizing…' :
-      optimizationNotice === pairKey ? 'No improvement' : 'Optimize';
+    button.textContent = optimizationPending && optimizingPairKey === pairKey ? 'Optimizing…' : 'Optimize';
     button.title = a.type === 'protein' && b.type === 'protein' ? 'Refine this protein pair locally' : 'Refine this ligand locally';
     button.disabled = optimizationPending || !!gesture || loadCount > 0 || renderedRevision !== analysisRevision;
     button.addEventListener('click', () => startPairOptimization(pair, a, b));
@@ -1492,7 +1487,7 @@ function renderGroups() {
     const row = document.createElement('div');
     row.className = 'group' + (group.hidden ? ' is-hidden' : '');
     row.dataset.type = group.type;
-    row.classList.toggle('hovered', hovered === group);
+    row.classList.toggle('hovered', !editGroup && !drawMode && hovered === group);
     row.addEventListener('mouseenter', () => { if (!group.hidden) hoverGroup(group); });
     row.addEventListener('mouseleave', () => hoverGroup(null));
     group.row = row;
@@ -2276,7 +2271,6 @@ function startPairOptimization(pair, a, b) {
       !groups.includes(a) || !groups.includes(b)) return;
   optimizationPending = true;
   optimizingPairKey = `${pair.a}|${pair.b}`;
-  optimizationNotice = null;
   status('');
   $('fetch').disabled = true;
   updateHistoryButtons();
