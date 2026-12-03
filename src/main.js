@@ -24,6 +24,7 @@ document.getElementById('app').innerHTML = [
 ].join('');
 
 const $ = id => document.getElementById(id);
+$('move-mode').title = 'Move · Click to select, Shift-click to add, drag to rotate, right-drag to translate';
 for (const button of document.querySelectorAll('[data-fragment]')) {
   const ring = ringTemplates[button.dataset.fragment];
   if (!ring) continue;
@@ -230,6 +231,10 @@ const ligandHover = NGL.ColormakerRegistry.addScheme(function () {
   const carbon = new Color('#43b5cc').getHex();
   this.atomColor = atom => atom.element === 'C' ? carbon : atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
 });
+const ligandSelected = NGL.ColormakerRegistry.addScheme(function () {
+  const carbon = new Color('#d79a2b').getHex();
+  this.atomColor = atom => atom.element === 'C' ? carbon : atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
+});
 const polymerHetero = new Set(['MSE', 'SEC', 'SEP', 'TPO', 'PTR', 'HYP', 'CSO', 'CME']);
 let historyIndex = 0;
 let sourceCount = 0;
@@ -241,6 +246,8 @@ const eraseCursor = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="h
 let objectDragCandidate = null;
 let drawCandidate = null;
 let hovered = null;
+let selected = new Set();
+let suppressMoveClick = false;
 let analysisRevision = 0;
 let renderedRevision = 0;
 let fullRevision = 0;
@@ -271,6 +278,7 @@ const distanceLabels = [];
 const clashMarkers = [];
 
 function groupColor(group) {
+  if (selected.has(group)) return hovered === group ? '#efb54a' : '#d79a2b';
   return hovered === group && !editGroup && !drawMode ? '#43b5cc' : group.baseColor;
 }
 function groupLabel(group) {
@@ -293,7 +301,8 @@ function stickColor(group, element) {
 }
 function colorGroup(group) {
   if (!group?.representation) return;
-  const ligandScheme = hovered === group && !editGroup && !drawMode ? ligandHover : ligandColors;
+  const ligandScheme = selected.has(group) ? ligandSelected :
+    hovered === group && !editGroup && !drawMode ? ligandHover : ligandColors;
   group.representation.setColor(group.type === 'ligand' ? ligandScheme : groupColor(group));
   let changed = false;
   for (let i = 0; i < stickOwners.length; i++) {
@@ -339,6 +348,18 @@ function hoverGroup(group) {
     item.row?.classList.toggle('hovered', !editGroup && !drawMode && item === group);
   }
   updatePointerCursor();
+}
+function selectGroups(next) {
+  const previous = selected;
+  selected = new Set(next.filter(group => groups.includes(group) && !group.hidden));
+  for (const group of new Set([...previous, ...selected])) {
+    colorGroup(group);
+    group.row?.classList.toggle('selected', selected.has(group));
+  }
+}
+function selectGroup(group, toggle = false) {
+  if (toggle) selectGroups(selected.has(group) ? [...selected].filter(item => item !== group) : [...selected, group]);
+  else if (!selected.has(group)) selectGroups(group ? [group] : []);
 }
 stage.signals.hovered.add(pick => {
   if (!gesture) {
@@ -737,6 +758,7 @@ function stopEditing(render = true) {
 }
 function startEditing(group) {
   if (editGroup === group && !drawMode) return;
+  selectGroups([]);
   if (editGroup && editGroup !== group) stopEditing(false);
   drawMode = false;
   editGroup = group;
@@ -749,6 +771,7 @@ function startEditing(group) {
   updateHistoryButtons();
 }
 function startDrawing(tool = 'draw') {
+  selectGroups([]);
   stopEditing(false);
   drawMode = true;
   colorGroup(hovered);
@@ -1489,7 +1512,7 @@ function renderGroups() {
   $('groups').replaceChildren();
   for (const group of groups) {
     const row = document.createElement('div');
-    row.className = 'group' + (group.hidden ? ' is-hidden' : '');
+    row.className = 'group' + (group.hidden ? ' is-hidden' : '') + (selected.has(group) ? ' selected' : '');
     row.dataset.type = group.type;
     row.classList.toggle('hovered', !editGroup && !drawMode && hovered === group);
     row.addEventListener('mouseenter', () => { if (!group.hidden) hoverGroup(group); });
@@ -1501,9 +1524,12 @@ function renderGroups() {
     const label = document.createElement('button');
     label.className = 'group-label';
     label.textContent = groupLabel(group);
-    label.disabled = group.hidden || !editing || group.type !== 'ligand' || loadCount > 0 ||
+    label.disabled = group.hidden || editing && group.type !== 'ligand' || loadCount > 0 ||
       !!gesture || optimizationPending;
-    label.addEventListener('click', () => { if (group.type === 'ligand') startEditing(group); });
+    label.addEventListener('click', event => {
+      if (editing) startEditing(group);
+      else selectGroup(group, event.shiftKey);
+    });
     const rename = document.createElement('button');
     rename.className = 'group-icon group-rename-button';
     rename.type = 'button';
@@ -1567,7 +1593,7 @@ function renderGroups() {
   $('viewport').title = editGroup || drawMode ? editTool === 'erase' ?
     'Hover an atom or bond to preview, then click to erase · Middle drag rotates the view' :
     'Click empty space to start a molecule · Click a bond to change its order or fuse a chosen ring · Drag from an atom to add or join · Middle drag rotates the view' :
-      'Drag an object or empty space to rotate · Right drag or Shift + left drag to translate · Wheel to zoom';
+      'Click to select, Shift-click to add · Drag objects to rotate, right drag to translate · Drag empty space to move the view';
   document.querySelectorAll('.draw-row').forEach(row => { row.hidden = editTool !== 'draw'; });
   document.querySelectorAll('[data-element]').forEach(button =>
     button.classList.toggle('active', editTool === 'draw' && !editFragment && button.dataset.element === editElement));
@@ -1785,6 +1811,7 @@ function record(before, after, preservesInterfaces = false) {
 }
 function applyVisibility(group, state) {
   if (!groups.includes(group)) return;
+  if (state && selected.has(group)) selectGroups([...selected].filter(item => item !== group));
   group.hidden = state;
   if (state && hovered === group) hoverGroup(null);
   group.component.setVisibility(!state);
@@ -1817,7 +1844,7 @@ function updateHistoryButtons() {
   document.querySelectorAll('.group-icon, .group-label, .group-rename').forEach(button => {
     const row = button.closest('.group');
     button.disabled = locked || button.classList.contains('group-label') &&
-      (!editing || row.dataset.type !== 'ligand' || row.classList.contains('is-hidden'));
+      (editing && row.dataset.type !== 'ligand' || row.classList.contains('is-hidden'));
   });
 }
 function removeGroup(group) {
@@ -1825,6 +1852,7 @@ function removeGroup(group) {
   if (index < 0) return null;
   if (editPreview?.group === group) showEditPreview(null);
   if (hovered === group) hoverGroup(null);
+  if (selected.has(group)) selectGroups([...selected].filter(item => item !== group));
   groups.splice(index, 1);
   group.component.setVisibility(false);
   group.row = null;
@@ -1953,14 +1981,17 @@ function groupCentroid(group) {
   return center.applyMatrix4(group.component.matrix);
 }
 function beginGesture(kind, x, y, group) {
-  if (loadCount || optimizationPending || editGroup || !groups.includes(group) || group.hidden) return false;
-  const before = transform(group);
+  if (loadCount || optimizationPending || editGroup || drawMode || !groups.includes(group) || group.hidden) return false;
+  if (!selected.has(group)) selectGroup(group);
+  const entries = [...selected].map(item => ({ group: item, before: transform(item),
+    localCenter: item.component.getCenterUntransformed().clone(),
+    worldCenter: item.component.getCenter().clone() }));
+  const pivot = entries.reduce((center, entry) => center.add(groupCentroid(entry.group)), new Vector3())
+    .divideScalar(entries.length);
   const orientation = stage.viewerControls.rotation.clone().invert()
     .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
-  gesture = { kind, group, before, pivot: groupCentroid(group),
-    localCenter: group.component.getCenterUntransformed().clone(),
-    worldCenter: group.component.getCenter().clone(), x, y, orientation,
-    preservesInterfaces: visibleGroups().length === 1, moved: false };
+  gesture = { kind, entries, pivot, x, y, orientation,
+    preservesInterfaces: entries.length === visibleGroups().length, moved: false };
   updateHistoryButtons();
   document.querySelectorAll('.pair-optimize').forEach(button => { button.disabled = true; });
   hoverGroup(null);
@@ -1984,16 +2015,18 @@ function dragGesture(event) {
   if (g.kind === 'move') {
     const scale = stage.viewerControls.getCanvasScaleFactor();
     const delta = right.multiplyScalar(dx * scale).add(up.multiplyScalar(-dy * scale));
-    applyTransform(g.group, {
-      position: new Vector3(...g.before.position).add(delta).toArray(), rotation: g.before.rotation
+    for (const entry of g.entries) applyTransform(entry.group, {
+      position: new Vector3(...entry.before.position).add(delta).toArray(), rotation: entry.before.rotation
     });
   } else {
     const turn = new Quaternion().setFromAxisAngle(up, dx * 0.008)
       .multiply(new Quaternion().setFromAxisAngle(right, dy * 0.008));
-    const center = g.worldCenter.clone().sub(g.pivot).applyQuaternion(turn).add(g.pivot);
-    const position = center.sub(g.localCenter);
-    const rotation = turn.multiply(new Quaternion(...g.before.rotation));
-    applyTransform(g.group, { position: position.toArray(), rotation: rotation.toArray() });
+    for (const entry of g.entries) {
+      const center = entry.worldCenter.clone().sub(g.pivot).applyQuaternion(turn).add(g.pivot);
+      const position = center.sub(entry.localCenter);
+      const rotation = turn.clone().multiply(new Quaternion(...entry.before.rotation));
+      applyTransform(entry.group, { position: position.toArray(), rotation: rotation.toArray() });
+    }
   }
   updateOverlayPositions();
   if (!g.preservesInterfaces) {
@@ -2008,8 +2041,10 @@ function endGesture(event) {
   const g = gesture;
   gesture = null;
   if (g.moved) {
-    record([{ group: g.group, state: g.before }],
-      [{ group: g.group, state: transform(g.group) }], g.preservesInterfaces);
+    suppressMoveClick = true;
+    setTimeout(() => { suppressMoveClick = false; }, 0);
+    record(g.entries.map(entry => ({ group: entry.group, state: entry.before })),
+      g.entries.map(entry => ({ group: entry.group, state: transform(entry.group) })), g.preservesInterfaces);
     if (!g.preservesInterfaces) scheduleAnalysis();
   }
   if (!g.moved || g.preservesInterfaces) renderInterfaces(displayedPairs);
@@ -2019,6 +2054,15 @@ function endGesture(event) {
 }
 let cursorFrame = 0;
 const canvas = stage.viewer.renderer.domElement;
+canvas.addEventListener('click', event => {
+  if (suppressMoveClick) { suppressMoveClick = false; return; }
+  if (event.button !== 0 || editGroup || drawMode || loadCount || optimizationPending || gesture) return;
+  const rect = canvas.getBoundingClientRect();
+  const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
+  const group = groups.find(item => item.component === pick?.component);
+  if (group && !group.hidden) selectGroup(group, event.shiftKey);
+  else selectGroups([]);
+});
 canvas.addEventListener('pointermove', event => {
   if (event.pointerType === 'touch') return;
   const rect = canvas.getBoundingClientRect();

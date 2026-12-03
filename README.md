@@ -11,7 +11,8 @@ Load `7AMA` to get two protein chains and a ligand. With the Move tool, drag a c
 | Action | How |
 | --- | --- |
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. |
-| Rotate / translate | Drag a structure to rotate it. Right drag or Shift-drag to translate it. Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
+| Select / move | Click an object or its name to select it; Shift-click to add or remove objects. Drag a selected object to rotate the set; right drag or Shift-drag to translate it. Click empty canvas to clear selection. |
+| Move the view | Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
 | Erase | Choose the eraser. Hover an atom or bond to preview it in gold; click to erase it. Erasing can split a molecule into separate pieces. |
 | Draw | Choose the pencil. Click empty canvas to start a molecule; click an atom to grow it. Drag between atoms to make a bond, close a ring, or join molecules. |
 | Bond order | With the pencil, click a bond to cycle through single, double, and triple. Ring double bonds rearrange automatically when a valid Kekulé pattern satisfies the requested order. |

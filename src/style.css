@@ -17,6 +17,8 @@ button:disabled:hover { background: white; }
 #groups { margin-top: 10px; }
 .group { display: flex; align-items: center; gap: 7px; padding: 5px 6px; margin: 3px -6px; border-radius: 5px; }
 .group.hovered { background: #e5f6fa; box-shadow: inset 3px 0 #43b5cc; }
+.group.selected { background: #fff0d4; box-shadow: inset 3px 0 #d79a2b; }
+.group.selected.hovered { background: #ffe5b3; }
 .group.is-hidden .group-label, .group.is-hidden .badge { opacity: .45; }
 .group-label { flex: 1; min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; border: 0; background: none; }
 .group-label:hover { background: none; color: #11649c; }
