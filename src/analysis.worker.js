@@ -1,8 +1,8 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { optimizeLigand } from './ligand-optimize.js';
+import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
-import { buildFragment, fuseRing, standaloneRing } from './ligand-fragments.js';
+import { buildFragment, fuseRing, standaloneGroup, standaloneRing } from './ligand-fragments.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -375,7 +375,7 @@ self.onmessage = event => {
       const group = groups.get(item.id);
       return group && item.id !== message.id ? worldPoints(group, item.matrix).map(atom => ({ ...atom, groupId: item.id })) : [];
     });
-    const result = optimizeLigand(message.atoms, message.bonds, environment, message.targetId);
+    const result = refineLigand(message.atoms, message.bonds, environment, message.targetId);
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
@@ -399,9 +399,10 @@ self.onmessage = event => {
     self.postMessage({ type: message.type, revision: message.revision, id: message.id,
       bId: message.bId, atoms });
   }
-  if (message.type === 'placeRing') {
+  if (message.type === 'placeFragment') {
     const environment = editEnvironment(message, [{ x: message.center[0], y: message.center[1], z: message.center[2] }]);
-    const result = standaloneRing(message.kind, message.center, message.right, message.up, environment);
+    const result = standaloneRing(message.kind, message.center, message.right, message.up, environment) ||
+      standaloneGroup(message.kind, message.center, message.right, environment);
     self.postMessage({ type: message.type, revision: message.revision, result });
   }
   if (message.type === 'closeRing' || message.type === 'editBondOrder') {

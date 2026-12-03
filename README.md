@@ -4,22 +4,22 @@ Arrange protein chains and ligands, sketch molecules, and inspect interfaces in 
 
 ## Try it
 
-Load `7AMA` to get two protein chains and a ligand. In **Move**, drag a chain and watch its contacts change. In **Edit**, draw with the pencil or erase with the eraser.
+Load `7AMA` to get two protein chains and a ligand. With the Move tool, drag a chain and watch its contacts change. Use the pencil to draw and the eraser to remove atoms or bonds.
 
 ## Controls
 
 | Action | How |
 | --- | --- |
-| Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. Upload or drop PDB, mmCIF, SDF, or MOL files. |
+| Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. |
 | Rotate / translate | Drag a structure to rotate it. Right drag or Shift-drag to translate it. Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
 | Erase | Choose the eraser. Hover an atom or bond to preview it in gold; click to erase it. Erasing can split a molecule into separate pieces. |
 | Draw | Choose the pencil. Click empty canvas to start a molecule; click an atom to grow it. Drag between atoms to make a bond, close a ring, or join molecules. |
 | Bond order | With the pencil, click a bond to cycle through single, double, and triple. Ring double bonds rearrange automatically when a valid Kekulé pattern satisfies the requested order. |
 | Add rings | Choose a ring pictogram, then click an atom to attach it, a bond to fuse it, or empty canvas to place it separately. The existing bond and atoms stay fixed during fusion. |
-| Add groups | Open the functional group pictogram menu for carboxyl, methoxy, acetyl, carboxamide, or trifluoromethyl. Click a ligand atom to attach the group. |
+| Add groups | Choose a group abbreviation: COOH, OMe, Ac, CONH₂, or CF₃. Click an atom to attach it, or empty canvas to place a standalone molecule. |
 | Inspect / refine | Contacts and clashes update as structures move. Turn on distances or use **Optimize** on an interface for local refinement. Protein pairs also show estimated PRODIGY ΔG and buried surface area. |
 
-Added atoms use ideal bond geometry and nearby pocket sterics. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, Fit view, Save SDF, and Export PDB are in the left pane.
+Added atoms use ideal bond geometry and nearby pocket sterics. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, and Fit view are in the left pane.
 
 ## Run on Linux
 
@@ -52,6 +52,6 @@ Open the URL printed by Streamlit. Run `npm run build` again after changing the 
 | Ctrl/⌘ Z | Undo |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo |
 | Home or Ctrl/⌘ Home in viewer | Fit view |
-| Escape | Leave Edit |
+| Escape | Return to Move |
 
 Text fields keep their normal editing shortcuts.

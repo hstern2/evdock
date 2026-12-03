@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFragment, fuseRing, standaloneRing } from '../src/ligand-fragments.js';
+import { buildFragment, fuseRing, standaloneGroup, standaloneRing } from '../src/ligand-fragments.js';
 import { matchRingBondOrder } from '../src/ligand-edit.js';
 
 const carbon = { x: 0, y: 0, z: 0, element: 'C' };
@@ -37,6 +37,18 @@ test('a ring template can start a molecule on the canvas', () => {
   assert.equal(ring.bonds.length, 6);
   assert.equal(ring.atoms.filter(atom => atom.element === 'N').length, 1);
   assert.ok(ring.bonds.every(([a, b]) => Math.abs(length(ring.atoms[a], ring.atoms[b]) - 1.4) < 0.03));
+});
+
+test('functional group buttons place hydrogen-capped molecules on empty canvas', () => {
+  const expected = { cooh: [3, 2], methoxy: [2, 1], acetyl: [3, 2], amide: [3, 2], cf3: [4, 3] };
+  for (const [kind, counts] of Object.entries(expected)) {
+    const result = standaloneGroup(kind, [4, 2, 0], [1, 0, 0]);
+    assert.ok(result, kind);
+    assert.deepEqual([result.atoms.length, result.bonds.length], counts, kind);
+    assert.ok(length(result.atoms[0], { x: 4, y: 2, z: 0 }) < 1e-6, kind);
+    assert.ok(result.bonds.every(([a, b]) => a >= 0 && b >= 0 && a < result.atoms.length &&
+      b < result.atoms.length), kind);
+  }
 });
 
 test('six membered ring templates have bonded geometry and expected orders', () => {

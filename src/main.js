@@ -12,10 +12,9 @@ document.getElementById('app').innerHTML = [
   '<div class="load-row"><input id="fetch-input" aria-label="Enter PDB ID, protein or molecule name, PubChem CID, or SMILES" title="Enter a PDB ID (7AMA), protein name (hemoglobin), molecule name (aspirin), PubChem CID (2244), or SMILES (CCO). Press Enter to load." placeholder="Enter ID, name, or SMILES"><button id="fetch">Load</button></div>',
   '<div class="load-help">PDB ID · protein or molecule name · CID · SMILES</div>',
   '<div id="search-results" hidden></div>',
-  '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M12 2 9 5m3-3 3 3m-3 17-3-3m3 3 3-3M2 12l3-3m-3 3 3 3m17-3-3-3m3 3-3 3"/></svg></button><button id="edit-mode" aria-pressed="false" title="Edit · Draw or erase ligand atoms and bonds" aria-label="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 12-12 3 3L7 20H4Zm10-10 3 3"/></svg></button><span class="separator" aria-hidden="true"></span><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><button id="export" title="Export PDB" aria-label="Export PDB" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></svg></button></section>',
-  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Edit</strong><div class="edit-tool-buttons" role="group" aria-label="Edit tool"><button id="draw-tool" title="Draw atoms and bonds; click a bond to change its order" aria-label="Draw atoms and bonds"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 14 10-10 3 3L6 17H3Zm8-8 3 3"/></svg></button><button id="erase-tool" title="Erase atom or bond: hover to preview, click to erase" aria-label="Erase atom or bond"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3 2 10l7 7h6l3-4-8-10Z M6 14h10"/></svg></button></div></div><label class="name-row" id="name-row" hidden>Rename<input id="molecule-name" type="text" maxlength="80" aria-label="Rename ligand"></label><div class="edit-row draw-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row draw-row"><span>Groups</span><div class="element-tools"><details id="functional-menu" class="functional-menu"><summary title="Functional groups" aria-label="Functional groups"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 21 9 10l9 2 6-8M9 10l4 12 8 1"/><circle cx="9" cy="10" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg></summary><div class="functional-options"><button data-fragment="cooh" data-functional title="Carboxyl (COOH)"></button><button data-fragment="methoxy" data-functional title="Methoxy (OCH₃)"></button><button data-fragment="acetyl" data-functional title="Acetyl (COCH₃)"></button><button data-fragment="amide" data-functional title="Carboxamide (CONH₂)"></button><button data-fragment="cf3" data-functional title="Trifluoromethyl (CF₃)"></button></div></details><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div class="edit-row edit-actions"><button id="save-sdf" title="Save current ligand as SDF" aria-label="Save current ligand as SDF"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/></svg></button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M12 2 9 5m3-3 3 3m-3 17-3-3m3 3 3-3M2 12l3-3m-3 3 3 3m17-3-3-3m3 3-3 3"/></svg></button><button id="draw-mode" aria-pressed="false" title="Draw · Click atom to grow, bond to change order, or canvas to place" aria-label="Draw"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 12-12 3 3L7 20H4Zm10-10 3 3"/></svg></button><button id="erase-mode" aria-pressed="false" title="Erase · Hover to preview, click atom or bond to erase" aria-label="Erase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><span class="separator" aria-hidden="true"></span><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
+  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Edit</strong></div><label class="name-row" id="name-row" hidden>Rename<input id="molecule-name" type="text" maxlength="80" aria-label="Rename ligand"></label><div class="edit-row draw-row"><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row draw-row"><div class="element-tools"><button data-fragment="cooh" data-functional title="Carboxyl (COOH)"></button><button data-fragment="methoxy" data-functional title="Methoxy (OCH₃)"></button><button data-fragment="acetyl" data-functional title="Acetyl (COCH₃)"></button><button data-fragment="amide" data-functional title="Carboxamide (CONH₂)"></button><button data-fragment="cf3" data-functional title="Trifluoromethyl (CF₃)"></button></div></div><div class="edit-row fragment-row draw-row"><div class="element-tools"><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
   '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
   '<section id="ligand-section" hidden><h2>Ligand contacts</h2><div id="ligand-contacts"></div></section>',
   '<section id="contact-controls" hidden>',
@@ -40,24 +39,86 @@ for (const button of document.querySelectorAll('[data-fragment]')) {
     return `<path d="M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}L${p[1][0].toFixed(1)} ${p[1][1].toFixed(1)}"/>`;
   }).join('');
   const labels = [...elements].map((element, i) => element === 'C' ? '' :
-    `<text x="${points[i][0].toFixed(1)}" y="${points[i][1].toFixed(1)}">${element}</text>`).join('');
+    `<text class="atom-${element.toLowerCase()}" x="${points[i][0].toFixed(1)}" y="${points[i][1].toFixed(1)}">${element}</text>`).join('');
   button.innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true"><polygon points="${outline}"/>${inner}${labels}</svg>`;
   button.title += ' · Click atom to attach, bond to fuse, or canvas to place';
   button.setAttribute('aria-label', button.title);
 }
-const functionalGlyphs = {
-  cooh: '<path d="M2 15h8m0 0 5-8m-3 9 5-8m-7 7 7 7"/><text x="16" y="7">O</text><text x="18" y="24">OH</text>',
-  methoxy: '<path d="M2 14h6m11 0h7"/><text x="9" y="16">O</text>',
-  acetyl: '<path d="M2 15h8m0 0 5-8m-3 9 5-8m-7 7 12 7"/><text x="16" y="7">O</text>',
-  amide: '<path d="M2 15h8m0 0 5-8m-3 9 5-8m-7 7 7 7"/><text x="16" y="7">O</text><text x="18" y="24">N</text>',
-  cf3: '<path d="M2 14h9m0 0 6-8m-6 8 7 8m-7-8h13"/><text x="17" y="7">F</text><text x="19" y="24">F</text><text x="22" y="14">F</text>'
+const functionalFormulas = {
+  cooh: '<span class="atom-c">C</span><span class="atom-o">OO</span>H',
+  methoxy: '<span class="atom-o">O</span>Me',
+  acetyl: 'Ac',
+  amide: '<span class="atom-c">C</span><span class="atom-o">O</span><span class="atom-n">N</span>H<sub>2</sub>',
+  cf3: '<span class="atom-c">C</span><span class="atom-f">F</span><sub>3</sub>'
 };
-const functionalGroupSet = new Set(Object.keys(functionalGlyphs));
+const standaloneGroupNames = { cooh: 'Formic acid', methoxy: 'Methanol',
+  acetyl: 'Acetaldehyde', amide: 'Formamide', cf3: 'Trifluoromethane' };
 for (const button of document.querySelectorAll('[data-functional]')) {
-  button.innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true">${functionalGlyphs[button.dataset.fragment]}</svg>`;
-  button.title += ' · Click an atom to attach';
+  button.innerHTML = `<span class="group-formula">${functionalFormulas[button.dataset.fragment]}</span>`;
+  button.title += ` · Click atom to attach or canvas to place ${standaloneGroupNames[button.dataset.fragment]}`;
   button.setAttribute('aria-label', button.title);
 }
+const tooltip = document.createElement('div');
+tooltip.id = 'tooltip';
+tooltip.setAttribute('role', 'tooltip');
+tooltip.hidden = true;
+document.body.append(tooltip);
+let tooltipTarget = null, tooltipTimer = 0, tooltipX = 0, tooltipY = 0;
+function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltipTimer = 0;
+  tooltipTarget = null;
+  tooltip.hidden = true;
+}
+function tooltipElement(element) {
+  const target = element instanceof Element ? element.closest('[title], [data-tooltip]') : null;
+  if (!target) return null;
+  const title = target.getAttribute('title');
+  if (title) { target.dataset.tooltip = title; target.removeAttribute('title'); }
+  return target.dataset.tooltip ? target : null;
+}
+function showTooltip() {
+  if (!tooltipTarget?.isConnected) return;
+  tooltip.textContent = tooltipTarget.dataset.tooltip;
+  tooltip.hidden = false;
+  const bounds = tooltipTarget.getBoundingClientRect();
+  const canvas = tooltipTarget.id === 'viewport';
+  const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+  const x = canvas ? tooltipX + 13 : bounds.left + bounds.width / 2 - width / 2;
+  const y = canvas ? tooltipY + 16 : bounds.bottom + 6;
+  tooltip.style.left = `${Math.max(6, Math.min(innerWidth - width - 6, x))}px`;
+  tooltip.style.top = `${y + height > innerHeight - 6 ?
+    (canvas ? tooltipY : bounds.top) - height - 7 : y}px`;
+}
+document.addEventListener('pointerover', event => {
+  if (event.pointerType === 'touch') return;
+  const target = tooltipElement(event.target);
+  if (target === tooltipTarget) return;
+  hideTooltip();
+  if (!target) return;
+  tooltipTarget = target;
+  tooltipX = event.clientX;
+  tooltipY = event.clientY;
+  tooltipTimer = setTimeout(showTooltip, 450);
+});
+document.addEventListener('pointermove', event => {
+  tooltipX = event.clientX;
+  tooltipY = event.clientY;
+  if (tooltipTarget?.id === 'viewport') {
+    if (!tooltip.hidden) hideTooltip();
+    if (!tooltipTimer) {
+      tooltipTarget = tooltipElement(event.target);
+      if (tooltipTarget) tooltipTimer = setTimeout(showTooltip, 450);
+    }
+  }
+}, { passive: true });
+document.addEventListener('pointerout', event => {
+  if (tooltipTarget && !tooltipTarget.contains(event.relatedTarget)) hideTooltip();
+});
+document.addEventListener('pointerdown', hideTooltip);
+document.addEventListener('wheel', hideTooltip, { passive: true });
+document.addEventListener('scroll', hideTooltip, true);
+document.addEventListener('keydown', hideTooltip);
 const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1, tooltip: false });
 stage.keyControls.clear();
 stage.setParameters({ cameraType: 'perspective', clipNear: 0, clipDist: 0.1 });
@@ -200,7 +261,7 @@ let pendingRing = null;
 let pendingBond = null;
 let pendingFragment = null;
 let pendingJoin = null;
-let pendingPlacedRing = null;
+let pendingPlacedFragment = null;
 let optimizingPairKey = null;
 let optimizationNotice = null;
 let displayedPairs = [];
@@ -595,7 +656,7 @@ function ligandInput(group) {
   if (!bonds.length) return null;
   return { atoms: group.atoms.map(atom => {
     const point = world(group, atom);
-    return { x: point.x, y: point.y, z: point.z, element: atom.element };
+    return { x: point.x, y: point.y, z: point.z, element: atom.element, residue: atom.residue };
   }), bonds };
 }
 function ligandGraph(group) {
@@ -712,7 +773,6 @@ function placeFirstAtom(x, y) {
   }
   const point = pointOnViewPlane(x, y);
   if (editFragment) {
-    if (!ringTemplates[editFragment]) { status('Click a ligand atom to add this group.'); return; }
     const orientation = stage.viewerControls.rotation.clone().invert()
       .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
     const right = new Vector3(1, 0, 0).applyQuaternion(orientation);
@@ -720,9 +780,9 @@ function placeFirstAtom(x, y) {
     optimizationPending = true;
     status('');
     const revision = ++analysisRevision;
-    pendingPlacedRing = { revision, kind: editFragment };
+    pendingPlacedFragment = { revision, kind: editFragment };
     updateHistoryButtons();
-    analysis.postMessage({ type: 'placeRing', revision, kind: editFragment,
+    analysis.postMessage({ type: 'placeFragment', revision, kind: editFragment,
       center: point.toArray(), right: right.toArray(), up: up.toArray(), id: null,
       transforms: visibleGroups().map(group => ({ id: group.id, matrix: group.component.matrix.toArray() })) });
     return;
@@ -738,13 +798,13 @@ function placeFirstAtom(x, y) {
     renderGroups();
   });
 }
-async function completePlacedRing(data) {
-  if (!pendingPlacedRing || data.revision !== pendingPlacedRing.revision) return;
-  const { kind } = pendingPlacedRing;
-  pendingPlacedRing = null;
+async function completePlacedFragment(data) {
+  if (!pendingPlacedFragment || data.revision !== pendingPlacedFragment.revision) return;
+  const { kind } = pendingPlacedFragment;
+  pendingPlacedFragment = null;
   try {
-    if (!data.result?.atoms?.length) throw new Error('Ring could not be placed.');
-    const name = kind[0].toUpperCase() + kind.slice(1);
+    if (!data.result?.atoms?.length) throw new Error('Group could not be placed.');
+    const name = standaloneGroupNames[kind] || kind[0].toUpperCase() + kind.slice(1);
     const group = (await addStructure(ligandSdf(data.result.atoms, data.result.bonds, name),
       name, 'sdf', false))[0];
     drawMode = false;
@@ -1113,13 +1173,13 @@ function finishOptimization(changed, unavailable = 0) {
   const pairKey = optimizingPairKey;
   optimizingPairKey = null;
   optimizationPending = false;
-  if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
+  if (!loadCount) $('fetch').disabled = false;
   if (changed) {
     displayedPairs = [];
     renderInterfaces(displayedPairs);
     scoreBoth();
   } else {
-    if (unavailable) status('Ligand geometry unavailable; provide a bonded SDF.');
+    if (unavailable) status('Ligand bond data is unavailable.');
     renderedRevision = analysisRevision;
     optimizationNotice = pairKey;
     renderInterfaces(displayedPairs);
@@ -1339,7 +1399,7 @@ function handleAnalysisMessage(event) {
   if (data.type === 'addLigandAtom') { void completeAddedAtom(data); return; }
   if (data.type === 'addFragment') { void completeFragment(data); return; }
   if (data.type === 'joinLigands') { void completeJoinedLigands(data); return; }
-  if (data.type === 'placeRing') { void completePlacedRing(data); return; }
+  if (data.type === 'placeFragment') { void completePlacedFragment(data); return; }
   if (data.type === 'closeRing') { void completeRing(data); return; }
   if (data.type === 'editBondOrder') { void completeBondOrder(data); return; }
   if (data.type === 'score') {
@@ -1395,9 +1455,9 @@ function analysisError() {
   scorePending.fast = scorePending.full = null;
   optimizationPending = false;
   ligandOptimization = null;
-  pendingAtom = pendingRing = pendingBond = pendingFragment = pendingJoin = pendingPlacedRing = null;
+  pendingAtom = pendingRing = pendingBond = pendingFragment = pendingJoin = pendingPlacedFragment = null;
   optimizingPairKey = null;
-  if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
+  if (!loadCount) $('fetch').disabled = false;
   renderInterfaces(displayedPairs);
   updateHistoryButtons();
   status('Interface analysis stopped. Reload the page.');
@@ -1422,7 +1482,8 @@ function renderGroups() {
     showEditPreview(null);
   }
   const editing = !!editGroup || drawMode;
-  for (const [id, active] of [['move-mode', !editing], ['edit-mode', editing]]) {
+  for (const [id, active] of [['move-mode', !editing], ['draw-mode', editing && editTool === 'draw'],
+    ['erase-mode', editing && editTool === 'erase']]) {
     $(id).classList.toggle('active', active);
     $(id).setAttribute('aria-pressed', String(active));
   }
@@ -1508,10 +1569,6 @@ function renderGroups() {
     'Hover an atom or bond to preview, then click to erase · Middle drag rotates the view' :
     'Click empty space to start a molecule · Click a bond to change its order or fuse a chosen ring · Drag from an atom to add or join · Middle drag rotates the view' :
       'Drag an object or empty space to rotate · Right drag or Shift + left drag to translate · Wheel to zoom';
-  for (const [id, active] of [['erase-tool', editTool === 'erase'], ['draw-tool', editTool === 'draw']]) {
-    $(id).classList.toggle('active', active);
-    $(id).setAttribute('aria-pressed', String(active));
-  }
   document.querySelectorAll('.draw-row').forEach(row => { row.hidden = editTool !== 'draw'; });
   document.querySelectorAll('[data-element]').forEach(button =>
     button.classList.toggle('active', editTool === 'draw' && !editFragment && button.dataset.element === editElement));
@@ -1519,11 +1576,9 @@ function renderGroups() {
     button.classList.toggle('active', editTool === 'draw' && button.dataset.fragment === editFragment);
     button.disabled = loadCount > 0 || optimizationPending;
   });
-  $('functional-menu').classList.toggle('active', editTool === 'draw' && functionalGroupSet.has(editFragment));
-  $('save-sdf').disabled = drawMode;
   $('edit-hint').textContent = editTool === 'erase' ? 'Hover to erase' :
     editFragment ? ringTemplates[editFragment] ? 'Click atom or bond to add ring' :
-      'Click atom to add group' : 'Click to draw · drag to connect';
+      'Click atom to attach · canvas to place' : 'Click to draw · drag to connect';
   if (editTool !== 'erase') showEditPreview(null);
 }
 function waitForViewer() {
@@ -1568,7 +1623,7 @@ async function mountGroup(group, add = true) {
 }
 async function addStructure(text, name, format = 'pdb', fit = true) {
   if (format === 'sdf' && text.split('$$$$').filter(record => record.trim()).length > 1)
-    throw new Error('Upload one molecule per SDF file.');
+    throw new Error('Only one molecule per structure is supported.');
   const existingNames = new Set(groups.map(group => group.sourceName));
   let sourceName = name, copy = 2;
   while (existingNames.has(sourceName)) sourceName = `${name} ${copy++}`;
@@ -1631,7 +1686,6 @@ async function addStructure(text, name, format = 'pdb', fit = true) {
 function queueLoad(work) {
   loadCount++;
   $('fetch').disabled = true;
-  $('files').disabled = true;
   updateHistoryButtons();
   loadQueue = loadQueue.then(async () => {
     status('Loading…');
@@ -1639,7 +1693,7 @@ function queueLoad(work) {
     status('');
   }).catch(error => status(error.message)).finally(() => {
     loadCount--;
-    if (!loadCount) { $('fetch').disabled = false; $('files').disabled = false; }
+    if (!loadCount) $('fetch').disabled = false;
     updateHistoryButtons();
   });
   return loadQueue;
@@ -1727,17 +1781,14 @@ function updateHistoryButtons() {
   $('undo').disabled = locked || historyIndex === 0;
   $('redo').disabled = locked || historyIndex === history.length;
   $('fit').disabled = locked || visibleGroups().length === 0;
-  $('export').disabled = locked || groups.length === 0;
   $('move-mode').disabled = locked;
-  $('edit-mode').disabled = locked;
-  $('erase-tool').disabled = locked;
-  $('draw-tool').disabled = locked;
+  $('draw-mode').disabled = locked;
+  $('erase-mode').disabled = locked;
   $('molecule-name').disabled = locked;
   document.querySelectorAll('[data-element]').forEach(button => { button.disabled = locked; });
   document.querySelectorAll('[data-fragment]').forEach(button => {
     button.disabled = locked;
   });
-  $('save-sdf').disabled = locked || drawMode;
   const editing = !!editGroup || drawMode;
   document.querySelectorAll('.group-icon, .group-label, .group-rename').forEach(button => {
     const row = button.closest('.group');
@@ -2052,30 +2103,6 @@ window.addEventListener('pointermove', dragGesture, true);
 window.addEventListener('pointerup', endGesture, true);
 window.addEventListener('pointercancel', endGesture, true);
 
-function loadFiles(files) {
-  if (optimizationPending || gesture) { status('Finish the current edit first.'); return; }
-  for (const file of files) queueLoad(async () => {
-    const match = file.name.match(/\.([^.]+)$/);
-    const ext = match?.[1].toLowerCase();
-    if (!['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'sd', 'mol'].includes(ext))
-      throw new Error(`Unsupported file: ${file.name}`);
-    const format = ext === 'cif' || ext === 'mmcif' ? 'cif' :
-      ext === 'sdf' || ext === 'sd' || ext === 'mol' ? 'sdf' : 'pdb';
-    await addStructure(await file.text(), file.name.replace(/\.[^.]+$/, ''), format);
-  });
-}
-$('files').addEventListener('change', event => {
-  loadFiles([...event.target.files]);
-  event.target.value = '';
-});
-document.addEventListener('dragover', event => {
-  if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
-});
-document.addEventListener('drop', event => {
-  if (!event.dataTransfer?.files.length) return;
-  event.preventDefault();
-  loadFiles([...event.dataTransfer.files]);
-});
 let searchRevision = 0;
 function clearSearchResults() {
   searchRevision++;
@@ -2200,9 +2227,13 @@ $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('move-mode').addEventListener('click', () => stopEditing());
-$('edit-mode').addEventListener('click', () => {
-  if (editGroup || drawMode) return;
-  startDrawing();
+$('draw-mode').addEventListener('click', () => {
+  if (editGroup || drawMode) { editTool = 'draw'; showEditPreview(null); renderGroups(); }
+  else startDrawing();
+});
+$('erase-mode').addEventListener('click', () => {
+  if (editGroup || drawMode) { editTool = 'erase'; renderGroups(); }
+  else startDrawing('erase');
 });
 $('molecule-name').addEventListener('change', event => {
   if (!editGroup || !renameGroup(editGroup, event.target.value)) event.target.value = editGroup?.name || '';
@@ -2223,39 +2254,8 @@ document.querySelectorAll('[data-fragment]').forEach(button => button.addEventLi
   editTool = 'draw';
   showEditPreview(null);
   editFragment = button.dataset.fragment;
-  $('functional-menu').open = false;
   renderGroups();
 }));
-document.addEventListener('click', event => {
-  if (!$('functional-menu').contains(event.target)) $('functional-menu').open = false;
-});
-$('erase-tool').addEventListener('click', () => {
-  editTool = 'erase';
-  $('functional-menu').open = false;
-  renderGroups();
-});
-$('draw-tool').addEventListener('click', () => {
-  editTool = 'draw';
-  showEditPreview(null);
-  renderGroups();
-});
-$('save-sdf').addEventListener('click', () => {
-  if (!editGroup || optimizationPending) return;
-  try {
-    const graph = ligandGraph(editGroup);
-    const atoms = graph.atoms.map(atom => {
-      const point = world(editGroup, atom);
-      return { ...atom, x: point.x, y: point.y, z: point.z };
-    });
-    const url = URL.createObjectURL(new Blob([ligandSdf(atoms, graph.bonds, editGroup.name)],
-      { type: 'chemical/x-mdl-sdfile' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'evdock-ligand.sdf';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  } catch (error) { status(error.message); }
-});
 function followerLigands(protein) {
   return groups.filter(group => group.type === 'ligand' && (() => {
     let owner = null, mostContacts = 0;
@@ -2278,7 +2278,7 @@ function startPairOptimization(pair, a, b) {
   optimizingPairKey = `${pair.a}|${pair.b}`;
   optimizationNotice = null;
   status('');
-  $('fetch').disabled = $('files').disabled = true;
+  $('fetch').disabled = true;
   updateHistoryButtons();
   if (analysisTimer) clearTimeout(analysisTimer);
   analysisTimer = null;
@@ -2312,28 +2312,4 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     if (!loadCount) fitView();
   }
-});
-$('export').addEventListener('click', () => {
-  if (loadCount) return;
-  if (!groups.length) { status('Load a structure first.'); return; }
-  const lines = [];
-  const chains = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let serial = 1, chainIndex = 0;
-  for (const group of groups) {
-    const chain = chains[chainIndex++ % chains.length];
-    for (const atom of group.atoms) {
-      const point = world(group, atom);
-      const xyz = [point.x, point.y, point.z].map(value => value.toFixed(3).padStart(8)).join('');
-      lines.push(atom.line.slice(0, 6) + String(serial++ % 100000).padStart(5) +
-        atom.line.slice(11, 21) + chain + atom.line.slice(22, 30) + xyz + atom.line.slice(54));
-    }
-    lines.push('TER');
-  }
-  lines.push('END');
-  const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'chemical/x-pdb' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'evdock-complex.pdb';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });

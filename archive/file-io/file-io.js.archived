@@ -1,0 +1,67 @@
+// Former browser file controls. Inactive; references EvDock runtime helpers.
+
+function loadFiles(files) {
+  if (optimizationPending || gesture) { status('Finish the current edit first.'); return; }
+  for (const file of files) queueLoad(async () => {
+    const match = file.name.match(/\.([^.]+)$/);
+    const ext = match?.[1].toLowerCase();
+    if (!['pdb', 'ent', 'cif', 'mmcif', 'sdf', 'sd', 'mol'].includes(ext))
+      throw new Error(`Unsupported file: ${file.name}`);
+    const format = ext === 'cif' || ext === 'mmcif' ? 'cif' :
+      ext === 'sdf' || ext === 'sd' || ext === 'mol' ? 'sdf' : 'pdb';
+    await addStructure(await file.text(), file.name.replace(/\.[^.]+$/, ''), format);
+  });
+}
+$('files').addEventListener('change', event => {
+  loadFiles([...event.target.files]);
+  event.target.value = '';
+});
+document.addEventListener('dragover', event => {
+  if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
+});
+document.addEventListener('drop', event => {
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  loadFiles([...event.dataTransfer.files]);
+});
+$('save-sdf').addEventListener('click', () => {
+  if (!editGroup || optimizationPending) return;
+  try {
+    const graph = ligandGraph(editGroup);
+    const atoms = graph.atoms.map(atom => {
+      const point = world(editGroup, atom);
+      return { ...atom, x: point.x, y: point.y, z: point.z };
+    });
+    const url = URL.createObjectURL(new Blob([ligandSdf(atoms, graph.bonds, editGroup.name)],
+      { type: 'chemical/x-mdl-sdfile' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'evdock-ligand.sdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) { status(error.message); }
+});
+$('export').addEventListener('click', () => {
+  if (loadCount) return;
+  if (!groups.length) { status('Load a structure first.'); return; }
+  const lines = [];
+  const chains = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let serial = 1, chainIndex = 0;
+  for (const group of groups) {
+    const chain = chains[chainIndex++ % chains.length];
+    for (const atom of group.atoms) {
+      const point = world(group, atom);
+      const xyz = [point.x, point.y, point.z].map(value => value.toFixed(3).padStart(8)).join('');
+      lines.push(atom.line.slice(0, 6) + String(serial++ % 100000).padStart(5) +
+        atom.line.slice(11, 21) + chain + atom.line.slice(22, 30) + xyz + atom.line.slice(54));
+    }
+    lines.push('TER');
+  }
+  lines.push('END');
+  const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'chemical/x-pdb' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'evdock-complex.pdb';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});

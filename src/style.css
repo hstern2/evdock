@@ -5,14 +5,13 @@ aside { width: 300px; flex: none; overflow: auto; background: #f7f9fb; border-ri
 h1 { margin: 0; padding: 18px 16px 14px; font-size: 20px; color: #16344b; }
 section { padding: 14px 16px; border-top: 1px solid #e3e9ed; }
 h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #60798b; }
-button, .upload { border: 1px solid #b9cbd8; color: #25445c; background: white; border-radius: 5px; padding: 7px 10px; font: inherit; cursor: pointer; }
-button:hover, .upload:hover { background: #eaf4fa; }
+button { border: 1px solid #b9cbd8; color: #25445c; background: white; border-radius: 5px; padding: 7px 10px; font: inherit; cursor: pointer; }
+button:hover { background: #eaf4fa; }
 button:disabled { opacity: .4; cursor: default; }
 button:disabled:hover { background: white; }
 .load-row { display: flex; gap: 6px; }
 .load-help { margin-top: 4px; color: #60798b; font-size: 10px; }
 .load-row input { min-width: 0; flex: 1; height: 32px; padding: 4px 8px; border: 1px solid #b9cbd8; border-radius: 5px; font: inherit; }
-.upload { display: block; margin: 7px 0 0; text-align: center; }
 #status { color: #a54333; font-size: 11px; }
 #status:not(:empty) { margin-top: 8px; }
 #groups { margin-top: 10px; }
@@ -41,34 +40,38 @@ button:disabled:hover { background: white; }
 .name-row[hidden] { display: none; }
 .name-row input { min-width: 0; flex: 1; padding: 5px 7px; border: 1px solid #b9cbd8; border-radius: 5px; font: 13px Arial, Helvetica, sans-serif; color: #263541; }
 .edit-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
-.edit-header { justify-content: space-between; margin-bottom: 9px; }
+.edit-header { margin-bottom: 9px; }
 .edit-header strong { color: #28455a; font-size: 12px; }
-.edit-header button { padding: 3px 9px; }
-.edit-tool-buttons { display: flex; gap: 4px; }
-.edit-tool-buttons button, .edit-actions > button { display: grid; place-items: center; width: 30px; height: 29px; padding: 3px; }
-.edit-tool-buttons button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
-.edit-tool-buttons svg, .edit-actions svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .draw-row[hidden] { display: none; }
-.edit-row > span:first-child { width: 31px; flex: none; color: #60798b; font-size: 11px; }
-.edit-row #edit-hint { width: auto; color: #60798b; }
 .element-tools { display: flex; flex-wrap: wrap; gap: 5px; }
 .element-tools button { min-width: 27px; padding: 5px; font-weight: 600; }
+#edit-tools [data-element="C"] { color: #414b53; }
+#edit-tools [data-element="N"] { color: #3050e8; }
+#edit-tools [data-element="O"] { color: #d72222; }
+#edit-tools [data-element="S"] { color: #8f8000; }
+#edit-tools [data-element="F"] { color: #529c18; }
+#edit-tools [data-element="CL"] { color: #188b36; }
+#edit-tools [data-element="BR"] { color: #9a4a25; }
 #edit-tools .edit-row:nth-of-type(2) .element-tools { gap: 3px; }
 .fragment-row .element-tools { gap: 3px; }
-.fragment-row { align-items: flex-start; }
-.fragment-row > span:first-child { padding-top: 7px; }
 .fragment-row button { font-size: 11px; }
+.fragment-row .element-tools button { display: grid; place-items: center; width: 32px; height: 32px; min-width: 0; padding: 2px; }
 .fragment-row button svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .fragment-row button svg text { fill: #21618a; stroke: white; stroke-width: 3px; paint-order: stroke fill; font: bold 7px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
-.functional-menu { position: relative; }
-.functional-menu summary { display: grid; place-items: center; width: 29px; height: 29px; padding: 2px; border: 1px solid #b9cbd8; border-radius: 5px; background: white; color: #25445c; cursor: pointer; list-style: none; }
-.functional-menu summary::-webkit-details-marker { display: none; }
-.functional-menu summary:hover { background: #eaf4fa; }
-.functional-menu.active summary, .functional-menu[open] summary { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
-.functional-menu svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.functional-options { position: absolute; z-index: 5; top: 32px; left: 0; display: grid; grid-template-columns: repeat(3, 32px); gap: 4px; width: max-content; padding: 5px; border: 1px solid #b9cbd8; border-radius: 5px; background: white; box-shadow: 0 3px 10px #25445c25; }
-.functional-options button { display: grid; place-items: center; width: 32px; height: 32px; padding: 2px; }
+.fragment-row .element-tools [data-functional] { width: 48px; }
+.group-formula { white-space: nowrap; font-size: 11px; font-weight: 600; }
+.group-formula sub { font-size: 8px; line-height: 0; }
+.group-formula .atom-c { color: #414b53; }
+.group-formula .atom-n { color: #3050e8; }
+.group-formula .atom-o { color: #d72222; }
+.group-formula .atom-f { color: #529c18; }
+.fragment-row button svg text.atom-c { fill: #414b53; }
+.fragment-row button svg text.atom-n { fill: #3050e8; }
+.fragment-row button svg text.atom-o { fill: #d72222; }
+.fragment-row button svg text.atom-f { fill: #529c18; }
 #edit-hint { margin-top: 5px; color: #60798b; font-size: 11px; }
+#tooltip { position: fixed; z-index: 100; max-width: 260px; padding: 5px 7px; border: 1px solid #b9cbd8; border-radius: 5px; background: #f8fbfd; color: #263541; box-shadow: 0 2px 8px #16344b24; font-size: 11px; line-height: 1.35; pointer-events: none; }
+#tooltip[hidden] { display: none; }
 #edit-preview { position: absolute; inset: 0; pointer-events: none; }
 #edit-atom-preview { position: absolute; width: 38px; height: 38px; border: 3px solid #ef9b27; border-radius: 50%; background: #ef9b2740; box-shadow: 0 0 7px #ef9b27; transform: translate(-50%, -50%); }
 #edit-bond-preview { position: absolute; height: 9px; border-radius: 5px; background: #ef9b27a6; box-shadow: 0 0 7px #ef9b27; transform-origin: left center; }

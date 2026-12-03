@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { optimizeLigand } from '../src/ligand-optimize.js';
+import { optimizeLigand, refineLigand } from '../src/ligand-optimize.js';
 
 const distance = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
 
@@ -49,4 +49,20 @@ test('one ligand optimization clears exact overlaps without deforming the ligand
   assert.equal(result.after, 0);
   assert.ok(Math.abs(distance(result.positions[0], result.positions[1]) - 1.5) < 0.15);
   assert.ok(Math.abs(distance(result.positions[1], result.positions[2]) - 1.5) < 0.15);
+});
+
+test('ligand refinement settles in one click and preserves bond geometry', () => {
+  const atoms = [0, 1.5, 3].map(x => ({ x, y: 0, z: 0, element: 'C', residue: 'L' }));
+  const bonds = [[0, 1], [1, 2]];
+  const environment = [0, 1.5, 3, 4.5, 6].map((x, i) =>
+    ({ x, y: 0, z: 0, element: 'C', groupId: 1, residue: `R${i}` }));
+  const first = refineLigand(atoms, bonds, environment, 1);
+  assert.ok(first);
+  assert.equal(first.before, 8);
+  assert.equal(first.after, 0);
+  const settled = atoms.map((atom, i) => ({ ...atom, x: first.positions[i][0],
+    y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.equal(refineLigand(settled, bonds, environment, 1), null);
+  assert.ok(Math.abs(distance(first.positions[0], first.positions[1]) - 1.5) < 0.15);
+  assert.ok(Math.abs(distance(first.positions[1], first.positions[2]) - 1.5) < 0.15);
 });

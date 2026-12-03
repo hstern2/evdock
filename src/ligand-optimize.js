@@ -167,7 +167,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
   }
   let xyz = origin.slice(), state = evaluate(xyz, true);
   const before = state.clashes, initialEnergy = state.energy;
-  for (let iteration = 0; iteration < 160; iteration++) {
+  for (let iteration = 0; iteration < 16; iteration++) {
     const force = Math.max(...state.gradient.map(Math.abs));
     if (force < 1e-3) break;
     let step = Math.min(0.08, 0.16 / force), next = null, candidate;
@@ -242,4 +242,37 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
   if (!validGeometry(xyz)) return null;
   return { positions: Array.from({ length: atoms.length }, (_, i) => [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]]),
     before, after: state.clashes };
+}
+
+function interfaceContacts(atoms, environment, targetId) {
+  const residues = new Set();
+  for (const atom of atoms) {
+    if (atom.element === 'H' || atom.element === 'D') continue;
+    for (const other of environment) {
+      if (targetId !== null && other.groupId !== targetId || other.element === 'H' || other.element === 'D') continue;
+      const dx = atom.x - other.x, dy = atom.y - other.y, dz = atom.z - other.z;
+      if (dx * dx + dy * dy + dz * dz <= 5.5 ** 2) residues.add(`${atom.residue || ''}|${other.residue}`);
+    }
+  }
+  return residues.size;
+}
+
+export function refineLigand(atoms, bonds, environment, targetId = null) {
+  const target = environment.filter(atom => targetId === null || atom.groupId === targetId);
+  let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId);
+  let clashes = Infinity;
+  for (let pass = 0; pass < 4; pass++) {
+    const step = optimizeLigand(current, bonds, environment, targetId);
+    if (!step) break;
+    if (pass === 0) clashes = step.before;
+    const candidate = current.map((atom, i) => ({ ...atom,
+      x: step.positions[i][0], y: step.positions[i][1], z: step.positions[i][2] }));
+    const nextContacts = interfaceContacts(candidate, target, targetId);
+    if (step.after > clashes || step.after === clashes && nextContacts <= contacts) break;
+    best = { positions: step.positions, before: best?.before ?? step.before, after: step.after };
+    current = candidate;
+    clashes = step.after;
+    contacts = nextContacts;
+  }
+  return best;
 }

@@ -43,6 +43,21 @@ export function standaloneRing(kind, center, right, up, environment = []) {
     [i, (i + 1) % ring.elements.length, ring.doubles.includes(i) ? 2 : 1]) };
 }
 
+export function standaloneGroup(kind, center, right, environment = []) {
+  if (!['cooh', 'methoxy', 'acetyl', 'amide', 'cf3'].includes(kind)) return null;
+  const direction = unit(right);
+  const anchor = { x: center[0] - 1.5 * direction[0], y: center[1] - 1.5 * direction[1],
+    z: center[2] - 1.5 * direction[2], element: 'C' };
+  const result = buildFragment([anchor], [], 0, kind, environment, direction);
+  if (!result) return null;
+  const first = xyz(result.atoms[1]);
+  const offset = center.map((value, axis) => value - first[axis]);
+  return { atoms: result.atoms.slice(1).map(atom => ({ ...atom,
+    x: atom.x + offset[0], y: atom.y + offset[1], z: atom.z + offset[2] })),
+  bonds: result.bonds.filter(([a, b]) => a !== 0 && b !== 0)
+    .map(([a, b, order]) => [a - 1, b - 1, order]) };
+}
+
 export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
   const ring = ringTemplates[kind];
   if (!ring || !atoms[a] || !atoms[b] || a === b ||
