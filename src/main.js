@@ -1401,7 +1401,6 @@ function renderGroups() {
   if (editGroup && (!groups.includes(editGroup) || editGroup.hidden)) {
     editGroup = null;
     drawMode = true;
-    editTool = 'draw';
     editFragment = null;
     showEditPreview(null);
   }
