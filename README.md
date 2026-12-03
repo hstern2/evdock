@@ -15,7 +15,8 @@ Load `7AMA` to get two protein chains and a ligand. In **Move**, drag a chain an
 | Erase | Choose the eraser. Hover an atom or bond to preview it in gold; click to erase it. Erasing can split a molecule into separate pieces. |
 | Draw | Choose the pencil. Click empty canvas to start a molecule; click an atom to grow it. Drag between atoms to make a bond, close a ring, or join molecules. |
 | Bond order | With the pencil, click a bond to cycle through single, double, and triple. Ring double bonds rearrange automatically when a valid Kekulé pattern satisfies the requested order. |
-| Add groups | Attach OH, NH₂, C=O, COOH, phenyl, cyclohexyl, pyridine, pyrimidine, imidazole, or furan. Click empty canvas to place a standalone ring. |
+| Add rings | Choose a ring pictogram, then click an atom to attach it, a bond to fuse it, or empty canvas to place it separately. The existing bond and atoms stay fixed during fusion. |
+| Add groups | Open the functional group pictogram menu for carboxyl, methoxy, acetyl, carboxamide, or trifluoromethyl. Click a ligand atom to attach the group. |
 | Inspect / refine | Contacts and clashes update as structures move. Turn on distances or use **Optimize** on an interface for local refinement. Protein pairs also show estimated PRODIGY ΔG and buried surface area. |
 
 Added atoms use ideal bond geometry and nearby pocket sterics. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, Fit view, Save SDF, and Export PDB are in the left pane.

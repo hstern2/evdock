@@ -2,7 +2,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { optimizeLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
-import { buildFragment, standaloneRing } from './ligand-fragments.js';
+import { buildFragment, fuseRing, standaloneRing } from './ligand-fragments.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -386,7 +386,8 @@ self.onmessage = event => {
   }
   if (message.type === 'addFragment') {
     const environment = editEnvironment(message, [message.atoms[message.anchor]]);
-    const result = buildFragment(message.atoms, message.bonds, message.anchor,
+    const result = message.fuseBond ? fuseRing(message.atoms, message.bonds, ...message.fuseBond,
+      message.fragment, environment) : buildFragment(message.atoms, message.bonds, message.anchor,
       message.fragment, environment, message.preferred);
     self.postMessage({ type: 'addFragment', revision: message.revision, id: message.id, result });
   }

@@ -8,17 +8,14 @@ import './style.css';
 document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
   '<h1>EvDock</h1>',
-  '<section class="tool-modes" role="group" aria-label="Tool"><button id="move-mode" class="active" aria-pressed="true" title="Move objects or the view">Move</button><button id="edit-mode" aria-pressed="false" title="Edit a ligand or draw a molecule">Edit</button></section>',
   '<section><h2>Structures</h2>',
   '<div class="load-row"><input id="fetch-input" aria-label="Enter PDB ID, protein or molecule name, PubChem CID, or SMILES" title="Enter a PDB ID (7AMA), protein name (hemoglobin), molecule name (aspirin), PubChem CID (2244), or SMILES (CCO). Press Enter to load." placeholder="Enter ID, name, or SMILES"><button id="fetch">Load</button></div>',
   '<div class="load-help">PDB ID · protein or molecule name · CID · SMILES</div>',
   '<div id="search-results" hidden></div>',
   '<label class="upload">Upload PDB / CIF / SDF<input id="files" type="file" accept=".pdb,.ent,.cif,.mmcif,.sdf,.sd,.mol" multiple hidden></label>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="actions"><div><button id="undo" title="Ctrl/⌘ Z" disabled>Undo</button><button id="redo" title="Ctrl/⌘ Y or Ctrl/⌘ Shift Z" disabled>Redo</button></div>',
-  '<div><button id="fit" title="Home or Ctrl/⌘ Home while the viewer is focused" disabled>Fit view</button><button id="export" disabled>Export PDB</button></div>',
-  '</section>',
-  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Edit</strong><div class="edit-tool-buttons" role="group" aria-label="Edit tool"><button id="draw-tool" title="Draw atoms and bonds; click a bond to change its order" aria-label="Draw atoms and bonds"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 14 10-10 3 3L6 17H3Zm8-8 3 3"/></svg></button><button id="erase-tool" title="Erase atom or bond: hover to preview, click to erase" aria-label="Erase atom or bond"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3 2 10l7 7h6l3-4-8-10Z M6 14h10"/></svg></button></div></div><label class="name-row" id="name-row" hidden>Rename<input id="molecule-name" type="text" maxlength="80" aria-label="Rename ligand"></label><div class="edit-row draw-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row draw-row"><span>Groups</span><div class="element-tools"><button data-fragment="oh" title="Hydroxyl">OH</button><button data-fragment="nh2" title="Amino">NH₂</button><button data-fragment="carbonyl" title="Carbonyl oxygen">C=O</button><button data-fragment="cooh" title="Carboxyl">COOH</button><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div class="edit-row edit-actions"><button id="save-sdf" title="Save current ligand as SDF" aria-label="Save current ligand as SDF"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/></svg></button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M12 2 9 5m3-3 3 3m-3 17-3-3m3 3 3-3M2 12l3-3m-3 3 3 3m17-3-3-3m3 3-3 3"/></svg></button><button id="edit-mode" aria-pressed="false" title="Edit · Draw or erase ligand atoms and bonds" aria-label="Edit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 12-12 3 3L7 20H4Zm10-10 3 3"/></svg></button><span class="separator" aria-hidden="true"></span><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><button id="export" title="Export PDB" aria-label="Export PDB" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></svg></button></section>',
+  '<section id="edit-tools" hidden><div class="edit-row edit-header"><strong id="edit-title">Edit</strong><div class="edit-tool-buttons" role="group" aria-label="Edit tool"><button id="draw-tool" title="Draw atoms and bonds; click a bond to change its order" aria-label="Draw atoms and bonds"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 14 10-10 3 3L6 17H3Zm8-8 3 3"/></svg></button><button id="erase-tool" title="Erase atom or bond: hover to preview, click to erase" aria-label="Erase atom or bond"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3 2 10l7 7h6l3-4-8-10Z M6 14h10"/></svg></button></div></div><label class="name-row" id="name-row" hidden>Rename<input id="molecule-name" type="text" maxlength="80" aria-label="Rename ligand"></label><div class="edit-row draw-row"><span>Atom</span><div class="element-tools"><button data-element="C" title="Carbon">C</button><button data-element="N" title="Nitrogen">N</button><button data-element="O" title="Oxygen">O</button><button data-element="S" title="Sulfur">S</button><button data-element="F" title="Fluorine">F</button><button data-element="CL" title="Chlorine">Cl</button><button data-element="BR" title="Bromine">Br</button></div></div><div class="edit-row fragment-row draw-row"><span>Groups</span><div class="element-tools"><details id="functional-menu" class="functional-menu"><summary title="Functional groups" aria-label="Functional groups"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 21 9 10l9 2 6-8M9 10l4 12 8 1"/><circle cx="9" cy="10" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg></summary><div class="functional-options"><button data-fragment="cooh" data-functional title="Carboxyl (COOH)"></button><button data-fragment="methoxy" data-functional title="Methoxy (OCH₃)"></button><button data-fragment="acetyl" data-functional title="Acetyl (COCH₃)"></button><button data-fragment="amide" data-functional title="Carboxamide (CONH₂)"></button><button data-fragment="cf3" data-functional title="Trifluoromethyl (CF₃)"></button></div></details><button data-fragment="phenyl" title="Phenyl ring">Ph</button><button data-fragment="cyclohexyl" title="Cyclohexyl ring">C₆</button><button data-fragment="pyridine" title="Pyridine ring">Py</button><button data-fragment="pyrimidine" title="Pyrimidine ring">Pym</button><button data-fragment="imidazole" title="Imidazole ring">Im</button><button data-fragment="furan" title="Furan ring">Fu</button></div></div><div class="edit-row edit-actions"><button id="save-sdf" title="Save current ligand as SDF" aria-label="Save current ligand as SDF"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 15v3h14v-3"/></svg></button></div><div id="edit-hint">Click the canvas to place an atom</div></section>',
   '<section id="interface-section" hidden><h2>Interfaces</h2><div id="interfaces"></div></section>',
   '<section id="ligand-section" hidden><h2>Ligand contacts</h2><div id="ligand-contacts"></div></section>',
   '<section id="contact-controls" hidden>',
@@ -45,6 +42,20 @@ for (const button of document.querySelectorAll('[data-fragment]')) {
   const labels = [...elements].map((element, i) => element === 'C' ? '' :
     `<text x="${points[i][0].toFixed(1)}" y="${points[i][1].toFixed(1)}">${element}</text>`).join('');
   button.innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true"><polygon points="${outline}"/>${inner}${labels}</svg>`;
+  button.title += ' · Click atom to attach, bond to fuse, or canvas to place';
+  button.setAttribute('aria-label', button.title);
+}
+const functionalGlyphs = {
+  cooh: '<path d="M2 15h8m0 0 5-8m-3 9 5-8m-7 7 7 7"/><text x="16" y="7">O</text><text x="18" y="24">OH</text>',
+  methoxy: '<path d="M2 14h6m11 0h7"/><text x="9" y="16">O</text>',
+  acetyl: '<path d="M2 15h8m0 0 5-8m-3 9 5-8m-7 7 12 7"/><text x="16" y="7">O</text>',
+  amide: '<path d="M2 15h8m0 0 5-8m-3 9 5-8m-7 7 7 7"/><text x="16" y="7">O</text><text x="18" y="24">N</text>',
+  cf3: '<path d="M2 14h9m0 0 6-8m-6 8 7 8m-7-8h13"/><text x="17" y="7">F</text><text x="19" y="24">F</text><text x="22" y="14">F</text>'
+};
+const functionalGroupSet = new Set(Object.keys(functionalGlyphs));
+for (const button of document.querySelectorAll('[data-functional]')) {
+  button.innerHTML = `<svg viewBox="0 0 28 28" aria-hidden="true">${functionalGlyphs[button.dataset.fragment]}</svg>`;
+  button.title += ' · Click an atom to attach';
   button.setAttribute('aria-label', button.title);
 }
 const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1, tooltip: false });
@@ -84,7 +95,9 @@ stage.viewer.renderer.domElement.addEventListener('click', event => {
     }
     if (bond) {
       const current = bondAt(group, bond[0], bond[1]);
-      if (current) void setLigandBondOrder(group, current.a, current.b, current.order % 3 + 1);
+      if (current && ringTemplates[editFragment]) addLigandFragment(group, current.a, null, current.b);
+      else if (current && editFragment) status('Click an atom to add this group.');
+      else if (current) void setLigandBondOrder(group, current.a, current.b, current.order % 3 + 1);
       return;
     }
     const atom = pick.atom || pick.closestBondAtom;
@@ -247,7 +260,9 @@ function updatePointerCursor() {
   }
   if ((editGroup || drawMode) && hovered?.type === 'ligand') {
     const point = pointerState.point;
-    canvas.style.cursor = point && nearbyLigandBond(hovered, point.x, point.y) ? 'pointer' : 'copy';
+    const bond = point && nearbyLigandBond(hovered, point.x, point.y);
+    canvas.style.cursor = bond ? editFragment ? ringTemplates[editFragment] ? 'copy' : 'not-allowed' :
+      'pointer' : 'copy';
     return;
   }
   canvas.style.cursor = editGroup || drawMode ? 'crosshair' : 'grab';
@@ -697,7 +712,7 @@ function placeFirstAtom(x, y) {
   }
   const point = pointOnViewPlane(x, y);
   if (editFragment) {
-    if (!ringTemplates[editFragment]) { status('Drag from an atom to add this group.'); return; }
+    if (!ringTemplates[editFragment]) { status('Click a ligand atom to add this group.'); return; }
     const orientation = stage.viewerControls.rotation.clone().invert()
       .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
     const right = new Vector3(1, 0, 0).applyQuaternion(orientation);
@@ -996,16 +1011,18 @@ function growLigandAtom(group, pickedIndex, preferred = null) {
     bonds: heavy.bonds, anchor, element: editElement, order: 1, preferred,
     transforms: visibleGroups().map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
 }
-function addLigandFragment(group, pickedIndex, preferred = null) {
+function addLigandFragment(group, pickedIndex, preferred = null, fusedEnd = null) {
   if (optimizationPending || loadCount || gesture || group !== editGroup || !editFragment) return;
   let before, heavy;
   try { before = ligandGraph(group); heavy = heavyGraph(before); }
   catch (error) { status(error.message); return; }
   const anchor = heavy.index.get(pickedIndex);
-  if (anchor === undefined || !canGrow(heavy.atoms, heavy.bonds, anchor,
-      editFragment === 'carbonyl' ? 2 : 1, editFragment === 'nh2' ? 'N' :
-        editFragment === 'oh' || editFragment === 'carbonyl' ? 'O' : 'C')) {
-    status('Attachment exceeds available valence.'); return;
+  const fuseBond = fusedEnd === null ? null : [anchor, heavy.index.get(fusedEnd)];
+  if (anchor === undefined || fuseBond &&
+      (fuseBond[1] === undefined || !ringTemplates[editFragment]) ||
+      !fuseBond && !canGrow(heavy.atoms, heavy.bonds, anchor,
+      1, editFragment === 'methoxy' ? 'O' : 'C')) {
+    status(fuseBond ? 'Ring cannot fuse to this bond.' : 'Group cannot attach to this atom.'); return;
   }
   const atoms = heavy.atoms.map(atom => {
     const point = world(group, atom);
@@ -1020,7 +1037,7 @@ function addLigandFragment(group, pickedIndex, preferred = null) {
   pendingFragment = { group, before, heavy, anchor, revision };
   updateHistoryButtons();
   analysis.postMessage({ type: 'addFragment', revision, id: group.id, atoms,
-    bonds: heavy.bonds, anchor, fragment: editFragment, preferred,
+    bonds: heavy.bonds, anchor, fragment: editFragment, preferred, fuseBond,
     transforms: visibleGroups().map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
 }
 function addedAtomLine(template, index, element) {
@@ -1036,7 +1053,7 @@ async function completeFragment(data) {
     const result = data.result;
     if (!result?.atoms?.length || result.atoms.length <= heavy.atoms.length ||
         !result.atoms.every(atom => [atom.x, atom.y, atom.z].every(Number.isFinite)))
-      throw new Error('Fragment could not be placed.');
+      throw new Error('Ring or group cannot attach here.');
     const inverse = group.component.matrix.clone().invert(), center = new Vector3(...group.center);
     const added = result.atoms.slice(heavy.atoms.length).map(atom => {
       const point = new Vector3(atom.x, atom.y, atom.z).applyMatrix4(inverse).add(center);
@@ -1489,7 +1506,7 @@ function renderGroups() {
   if (editGroup && document.activeElement !== $('molecule-name')) $('molecule-name').value = editGroup.name;
   $('viewport').title = editGroup || drawMode ? editTool === 'erase' ?
     'Hover an atom or bond to preview, then click to erase · Middle drag rotates the view' :
-    'Click empty space to start a molecule · Click a bond to change its order · Drag from an atom to add or join · Middle drag rotates the view' :
+    'Click empty space to start a molecule · Click a bond to change its order or fuse a chosen ring · Drag from an atom to add or join · Middle drag rotates the view' :
       'Drag an object or empty space to rotate · Right drag or Shift + left drag to translate · Wheel to zoom';
   for (const [id, active] of [['erase-tool', editTool === 'erase'], ['draw-tool', editTool === 'draw']]) {
     $(id).classList.toggle('active', active);
@@ -1500,11 +1517,13 @@ function renderGroups() {
     button.classList.toggle('active', editTool === 'draw' && !editFragment && button.dataset.element === editElement));
   document.querySelectorAll('[data-fragment]').forEach(button => {
     button.classList.toggle('active', editTool === 'draw' && button.dataset.fragment === editFragment);
-    button.disabled = drawMode && !ringTemplates[button.dataset.fragment] || loadCount > 0 || optimizationPending;
+    button.disabled = loadCount > 0 || optimizationPending;
   });
+  $('functional-menu').classList.toggle('active', editTool === 'draw' && functionalGroupSet.has(editFragment));
   $('save-sdf').disabled = drawMode;
   $('edit-hint').textContent = editTool === 'erase' ? 'Hover to erase' :
-    editFragment ? 'Draw ' + editFragment : 'Click to draw · drag to connect';
+    editFragment ? ringTemplates[editFragment] ? 'Click atom or bond to add ring' :
+      'Click atom to add group' : 'Click to draw · drag to connect';
   if (editTool !== 'erase') showEditPreview(null);
 }
 function waitForViewer() {
@@ -1716,7 +1735,7 @@ function updateHistoryButtons() {
   $('molecule-name').disabled = locked;
   document.querySelectorAll('[data-element]').forEach(button => { button.disabled = locked; });
   document.querySelectorAll('[data-fragment]').forEach(button => {
-    button.disabled = locked || drawMode && !ringTemplates[button.dataset.fragment];
+    button.disabled = locked;
   });
   $('save-sdf').disabled = locked || drawMode;
   const editing = !!editGroup || drawMode;
@@ -2204,10 +2223,15 @@ document.querySelectorAll('[data-fragment]').forEach(button => button.addEventLi
   editTool = 'draw';
   showEditPreview(null);
   editFragment = button.dataset.fragment;
+  $('functional-menu').open = false;
   renderGroups();
 }));
+document.addEventListener('click', event => {
+  if (!$('functional-menu').contains(event.target)) $('functional-menu').open = false;
+});
 $('erase-tool').addEventListener('click', () => {
   editTool = 'erase';
+  $('functional-menu').open = false;
   renderGroups();
 });
 $('draw-tool').addEventListener('click', () => {

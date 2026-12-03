@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFragment, standaloneRing } from '../src/ligand-fragments.js';
+import { buildFragment, fuseRing, standaloneRing } from '../src/ligand-fragments.js';
+import { matchRingBondOrder } from '../src/ligand-edit.js';
 
 const carbon = { x: 0, y: 0, z: 0, element: 'C' };
 const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 test('common groups attach with the expected atoms and bonds', () => {
-  const expected = { oh: [2, 1], nh2: [2, 1], carbonyl: [2, 1], cooh: [4, 3],
+  const expected = { cooh: [4, 3], methoxy: [3, 2], acetyl: [4, 3], amide: [4, 3], cf3: [5, 4],
     phenyl: [7, 7], cyclohexyl: [7, 7], pyridine: [7, 7], pyrimidine: [7, 7],
     imidazole: [6, 6], furan: [6, 6] };
   for (const [kind, counts] of Object.entries(expected)) {
@@ -45,4 +46,38 @@ test('six membered ring templates have bonded geometry and expected orders', () 
       (a === 0 ? 1.54 : kind === 'phenyl' ? 1.4 : 1.54)) < 0.03));
     assert.equal(bonds.filter(([, , order]) => order === 2).length, kind === 'phenyl' ? 3 : 0);
   }
+});
+
+test('fusing a phenyl ring shares the clicked bond and preserves the original ring', () => {
+  const benzene = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const fused = fuseRing(benzene.atoms, benzene.bonds, 0, 1, 'phenyl');
+  assert.ok(fused);
+  assert.equal(fused.atoms.length, 10);
+  assert.equal(fused.bonds.length, 11);
+  assert.equal(fused.bonds.filter(([, , order]) => order === 2).length, 5);
+  assert.deepEqual(fused.atoms.slice(0, 6), benzene.atoms);
+  assert.deepEqual(fused.bonds.slice(0, 6), benzene.bonds);
+  const used = fused.atoms.map(() => 0);
+  for (const [a, b, order] of fused.bonds) { used[a] += order; used[b] += order; }
+  assert.ok(used.every((value, i) => value <= (fused.atoms[i].element === 'O' ? 2 :
+    fused.atoms[i].element === 'N' ? 3 : 4)));
+  assert.ok(fused.bonds.slice(6).every(([a, b]) => Math.abs(length(fused.atoms[a], fused.atoms[b]) - 1.4) < 0.02));
+  const oldCenter = benzene.atoms.reduce((sum, atom) => sum + atom.y, 0) / 6;
+  const newCenter = fused.atoms.slice(6).reduce((sum, atom) => sum + atom.y, 0) / 4;
+  assert.ok(Math.abs(newCenter - oldCenter) > 1);
+  assert.ok(matchRingBondOrder(fused.atoms, fused.bonds, 0, 2));
+});
+
+test('heteroaromatic templates fuse only with valid bonds and valence', () => {
+  const benzene = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const ringSize = { pyridine: 6, pyrimidine: 6, imidazole: 5, furan: 5, cyclohexyl: 6 };
+  for (const kind of ['pyridine', 'pyrimidine', 'imidazole', 'furan', 'cyclohexyl']) {
+    const result = fuseRing(benzene.atoms, benzene.bonds, 0, 1, kind);
+    assert.ok(result, kind);
+    assert.equal(result.atoms.length, 6 + ringSize[kind] - 2, kind);
+    assert.equal(result.bonds.length, 6 + ringSize[kind] - 1, kind);
+  }
+  assert.equal(fuseRing(benzene.atoms, benzene.bonds, 0, 3, 'phenyl'), null);
+  const naphthalene = fuseRing(benzene.atoms, benzene.bonds, 0, 1, 'phenyl');
+  assert.equal(fuseRing(naphthalene.atoms, naphthalene.bonds, 0, 1, 'phenyl'), null);
 });
