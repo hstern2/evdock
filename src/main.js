@@ -1284,14 +1284,18 @@ function renderInterfaces(pairs) {
     title.title = title.textContent;
     const values = document.createElement('span');
     values.textContent = `${pair.contacts} contact${pair.contacts === 1 ? '' : 's'} · ${pair.clashes} clash${pair.clashes === 1 ? '' : 'es'}`;
-    values.title = 'Approximate heavy-atom overlaps greater than 0.6 Å';
+    values.title = a.type === 'ligand' && b.type === 'ligand' ?
+      'Contacts: heavy-atom pairs within 5.5 Å · Clashes: overlaps greater than 0.6 Å' :
+      'Approximate heavy-atom overlaps greater than 0.6 Å';
     const header = document.createElement('div');
     header.className = 'interface-head';
     const button = document.createElement('button');
     button.className = 'pair-optimize';
     const pairKey = `${pair.a}|${pair.b}`;
     button.textContent = optimizationPending && optimizingPairKey === pairKey ? 'Optimizing…' : 'Optimize';
-    button.title = a.type === 'protein' && b.type === 'protein' ? 'Refine this protein pair locally' : 'Refine this ligand locally';
+    button.title = a.type === 'protein' && b.type === 'protein' ? 'Refine this protein pair locally' :
+      a.type === 'ligand' && b.type === 'ligand' ? 'Refine the first ligand near the second ligand' :
+        'Refine this ligand locally';
     button.disabled = optimizationPending || !!gesture || loadCount > 0 || renderedRevision !== analysisRevision;
     button.addEventListener('click', () => startPairOptimization(pair, a, b));
     header.append(title, button);
@@ -1616,7 +1620,30 @@ async function mountGroup(group, add = true) {
     throw error;
   }
 }
-async function addStructure(text, name, format = 'pdb', fit = true) {
+function separateNewSource(existing, added) {
+  if (!existing.length || !added.length) return;
+  const orientation = stage.viewerControls.rotation.clone().invert()
+    .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+  const right = new Vector3(1, 0, 0).applyQuaternion(orientation);
+  function extent(items) {
+    let min = Infinity, max = -Infinity;
+    const point = new Vector3();
+    for (const group of items) for (const atom of group.atoms) {
+      const position = world(group, atom, point).dot(right);
+      min = Math.min(min, position);
+      max = Math.max(max, position);
+    }
+    return { min, max };
+  }
+  const old = extent(existing), incoming = extent(added), gap = 8;
+  if (incoming.min >= old.max + gap || incoming.max <= old.min - gap) return;
+  const shift = old.max + gap - incoming.min;
+  for (const group of added) {
+    group.component.position.addScaledVector(right, shift);
+    group.component.updateMatrix();
+  }
+}
+async function addStructure(text, name, format = 'pdb', fit = true, placeApart = false) {
   if (format === 'sdf' && text.split('$$$$').filter(record => record.trim()).length > 1)
     throw new Error('Only one molecule per structure is supported.');
   const existingNames = new Set(groups.map(group => group.sourceName));
@@ -1635,6 +1662,7 @@ async function addStructure(text, name, format = 'pdb', fit = true) {
     parsed[0].nglStructure = structure;
   }
   const source = ++sourceCount;
+  const existing = [...groups];
   const usedColors = new Set(groups.map(group => group.paletteSlot));
   const paletteSlot = colors.findIndex((_, index) => !usedColors.has(index));
   const colorSlot = paletteSlot >= 0 ? paletteSlot : new Set(groups.map(group => group.source)).size % colors.length;
@@ -1661,6 +1689,7 @@ async function addStructure(text, name, format = 'pdb', fit = true) {
       added.push(group);
     }
     await waitForViewer();
+    if (placeApart) separateNewSource(existing, added);
   } catch (error) {
     for (const group of added) {
       groups.splice(groups.indexOf(group), 1);
@@ -2112,7 +2141,7 @@ async function fetchPdb(id) {
     format = 'cif';
   }
   if (!response.ok) throw new Error(`PDB ${id} is unavailable.`);
-  await addStructure(await response.text(), id, format);
+  await addStructure(await response.text(), id, format, true, true);
 }
 async function searchPdb(query, revision) {
   const body = {
@@ -2186,7 +2215,7 @@ async function fetchMolecule(query) {
     method: 'POST', body: new URLSearchParams({ smiles })
   }) : await fetch(base + (/^\d+$/.test(query) ? `cid/${query}` : `name/${encodeURIComponent(query)}`) + '/SDF?record_type=3d');
   if (!response.ok) throw new Error(`No 3D molecule found for “${query}”.`);
-  await addStructure(await response.text(), query, 'sdf');
+  await addStructure(await response.text(), query, 'sdf', true, true);
 }
 $('fetch-input').addEventListener('input', () => {
   clearSearchResults();

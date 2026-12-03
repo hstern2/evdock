@@ -73,11 +73,13 @@ function signedVolume(xyz, center, a, b, c) {
   return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
 }
 
-export function optimizeLigand(atoms, bonds, environment, targetId = null) {
+export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {
   if (!atoms.length || !bonds.length || !environment.length) return null;
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
   const { constraints, internal, stereo } = ligandGeometry(atoms, bonds, origin);
   const grid = environmentGrid(environment);
+  const tether = targetType === 'ligand' ? 0.06 : 0.12;
+  const contactStrength = targetType === 'ligand' ? 0.5 : 0.09;
   const nearby = [];
   function validGeometry(coords) {
     return constraints.every(item => Math.abs(distance(coords, item.i, item.j) - item.length) <=
@@ -123,8 +125,8 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
     }
     for (let index = 0; index < xyz.length; index++) {
       const delta = xyz[index] - origin[index];
-      energy += 0.12 * delta * delta;
-      if (gradient) gradient[index] += 0.24 * delta;
+      energy += tether * delta * delta;
+      if (gradient) gradient[index] += 2 * tether * delta;
     }
     for (let i = 0; i < atoms.length; i++) {
       if (atoms[i].element === 'H' || atoms[i].element === 'D') continue;
@@ -153,7 +155,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
         }
         const delta = (d - (coordination ? 2.1 : sum + 0.2)) / 0.75;
         if ((targetId === null || atom.groupId === targetId) && Math.abs(delta) < 3) {
-          const attraction = 0.09 * Math.exp(-0.5 * delta * delta);
+          const attraction = contactStrength * Math.exp(-0.5 * delta * delta);
           energy -= attraction;
           slope += attraction * delta / 0.75;
         }
@@ -167,7 +169,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
   }
   let xyz = origin.slice(), state = evaluate(xyz, true);
   const before = state.clashes, initialEnergy = state.energy;
-  for (let iteration = 0; iteration < 16; iteration++) {
+  for (let iteration = 0; iteration < (targetType === 'ligand' ? 80 : 16); iteration++) {
     const force = Math.max(...state.gradient.map(Math.abs));
     if (force < 1e-3) break;
     let step = Math.min(0.08, 0.16 / force), next = null, candidate;
@@ -181,7 +183,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
     const improvement = state.energy - next.energy;
     xyz = candidate;
     state = evaluate(xyz, true);
-    if (improvement < 1e-5) break;
+    if (improvement < (targetType === 'ligand' ? 1e-7 : 1e-5)) break;
   }
   if (state.clashes || !validGeometry(xyz)) {
     function shiftedScore(base, shift, countContacts = false) {
@@ -244,30 +246,34 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null) {
     before, after: state.clashes };
 }
 
-function interfaceContacts(atoms, environment, targetId) {
+function interfaceContacts(atoms, environment, targetId, targetType) {
   const residues = new Set();
+  let atomPairs = 0;
   for (const atom of atoms) {
     if (atom.element === 'H' || atom.element === 'D') continue;
     for (const other of environment) {
       if (targetId !== null && other.groupId !== targetId || other.element === 'H' || other.element === 'D') continue;
       const dx = atom.x - other.x, dy = atom.y - other.y, dz = atom.z - other.z;
-      if (dx * dx + dy * dy + dz * dz <= 5.5 ** 2) residues.add(`${atom.residue || ''}|${other.residue}`);
+      if (dx * dx + dy * dy + dz * dz <= 5.5 ** 2) {
+        if (targetType === 'ligand') atomPairs++;
+        else residues.add(`${atom.residue || ''}|${other.residue}`);
+      }
     }
   }
-  return residues.size;
+  return targetType === 'ligand' ? atomPairs : residues.size;
 }
 
-export function refineLigand(atoms, bonds, environment, targetId = null) {
+export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {
   const target = environment.filter(atom => targetId === null || atom.groupId === targetId);
-  let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId);
+  let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId, targetType);
   let clashes = Infinity;
   for (let pass = 0; pass < 4; pass++) {
-    const step = optimizeLigand(current, bonds, environment, targetId);
+    const step = optimizeLigand(current, bonds, environment, targetId, targetType);
     if (!step) break;
     if (pass === 0) clashes = step.before;
     const candidate = current.map((atom, i) => ({ ...atom,
       x: step.positions[i][0], y: step.positions[i][1], z: step.positions[i][2] }));
-    const nextContacts = interfaceContacts(candidate, target, targetId);
+    const nextContacts = interfaceContacts(candidate, target, targetId, targetType);
     if (step.after > clashes || step.after === clashes && nextContacts <= contacts) break;
     best = { positions: step.positions, before: best?.before ?? step.before, after: step.after };
     current = candidate;

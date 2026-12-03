@@ -262,16 +262,18 @@ function affinity(contacts, a, b, buriedA, buriedB) {
 }
 function pairScore(a, b, gridA, gridB, groupA, groupB, fast = false) {
   const proteinPair = groupA.type === 'protein' && groupB.type === 'protein';
+  const ligandPair = groupA.type === 'ligand' && groupB.type === 'ligand';
   const needsArea = proteinPair && !fast;
   const contacts = new Map(), clashSites = new Map(), nearA = needsArea ? new Set() : null, nearB = needsArea ? new Set() : null;
   const nearby = [];
-  let clashes = 0;
+  let clashes = 0, atomContacts = 0;
   for (let i = 0; i < a.length; i++) {
     const p = a[i];
     for (const j of neighbors(gridB, p, needsArea ? 2 : 1, nearby)) {
       const q = b[j], d2 = distance2(p, q);
       if (needsArea && d2 < 100) { nearA.add(i); nearB.add(j); }
       if (d2 <= 5.5 ** 2) {
+        if (ligandPair) atomContacts++;
         const label = p.residue + '|' + q.residue;
         const kind = contactKind(p, q, d2), old = contacts.get(label);
         if (!old || (contactRank[kind] || 0) > (contactRank[old.kind] || 0) ||
@@ -292,7 +294,7 @@ function pairScore(a, b, gridA, gridB, groupA, groupB, fast = false) {
   }
   const aromatic = aromaticFeatures(groupA, groupB, a, b, contacts);
   const sites = [...clashSites.values()].sort((a, b) => b.overlap - a.overlap).slice(0, 64);
-  if (!proteinPair || fast) return { contacts: contacts.size, clashes, bsa: null, affinity: null,
+  if (!proteinPair || fast) return { contacts: ligandPair ? atomContacts : contacts.size, clashes, bsa: null, affinity: null,
     clashSites: sites, lines: [...contacts.values()].filter(line => line.kind && line.kind !== 'clash').concat(aromatic) };
   const lossA = buried(a, b, gridA, gridB, nearA), lossB = buried(b, a, gridB, gridA, nearB);
   const bsa = (lossA.loss + lossB.loss) / 2;
@@ -375,7 +377,8 @@ self.onmessage = event => {
       const group = groups.get(item.id);
       return group && item.id !== message.id ? worldPoints(group, item.matrix).map(atom => ({ ...atom, groupId: item.id })) : [];
     });
-    const result = refineLigand(message.atoms, message.bonds, environment, message.targetId);
+    const result = refineLigand(message.atoms, message.bonds, environment, message.targetId,
+      groups.get(message.targetId)?.type);
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {

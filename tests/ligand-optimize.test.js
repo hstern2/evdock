@@ -66,3 +66,20 @@ test('ligand refinement settles in one click and preserves bond geometry', () =>
   assert.ok(Math.abs(distance(first.positions[0], first.positions[1]) - 1.5) < 0.15);
   assert.ok(Math.abs(distance(first.positions[1], first.positions[2]) - 1.5) < 0.15);
 });
+
+test('ligand pair refinement increases atom contacts and then settles', () => {
+  const atoms = [0, 1.5].map(x => ({ x, y: 0, z: 0, element: 'C', residue: 'A' }));
+  const environment = [1.5, 3].map(x =>
+    ({ x, y: 5.4, z: 0, element: 'C', groupId: 2, residue: 'B' }));
+  const contacts = points => points.reduce((total, atom) => total + environment.filter(other =>
+    (atom.x - other.x) ** 2 + (atom.y - other.y) ** 2 < 5.5 ** 2).length, 0);
+  const first = refineLigand(atoms, [[0, 1]], environment, 2, 'ligand');
+  assert.ok(first);
+  const moved = atoms.map((atom, i) => ({ ...atom, x: first.positions[i][0],
+    y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.equal(contacts(atoms), 1);
+  assert.ok(contacts(moved) > contacts(atoms));
+  assert.equal(first.after, 0);
+  assert.ok(Math.abs(distance(first.positions[0], first.positions[1]) - 1.5) < 0.15);
+  assert.equal(refineLigand(moved, [[0, 1]], environment, 2, 'ligand'), null);
+});
