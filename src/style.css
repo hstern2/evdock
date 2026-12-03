@@ -13,6 +13,7 @@ button:hover, .upload:hover { background: #eaf4fa; }
 button:disabled { opacity: .4; cursor: default; }
 button:disabled:hover { background: white; }
 .load-row { display: flex; gap: 6px; }
+.load-help { margin-top: 4px; color: #60798b; font-size: 10px; }
 .load-row input { min-width: 0; flex: 1; height: 32px; padding: 4px 8px; border: 1px solid #b9cbd8; border-radius: 5px; font: inherit; }
 .upload { display: block; margin: 7px 0 0; text-align: center; }
 #status { color: #a54333; font-size: 11px; }
@@ -44,13 +45,11 @@ button:disabled:hover { background: white; }
 .edit-header { justify-content: space-between; margin-bottom: 9px; }
 .edit-header strong { color: #28455a; font-size: 12px; }
 .edit-header button { padding: 3px 9px; }
-.edit-tool-buttons, #bond-orders { display: flex; gap: 4px; }
+.edit-tool-buttons { display: flex; gap: 4px; }
 .edit-tool-buttons button, .edit-actions > button { display: grid; place-items: center; width: 30px; height: 29px; padding: 3px; }
 .edit-tool-buttons button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
 .edit-tool-buttons svg, .edit-actions svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.draw-row[hidden], #bond-orders[hidden] { display: none; }
-#bond-orders button { min-width: 29px; padding: 3px; }
-#bond-orders button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
+.draw-row[hidden] { display: none; }
 .edit-row > span:first-child { width: 31px; flex: none; color: #60798b; font-size: 11px; }
 .edit-row #edit-hint { width: auto; color: #60798b; }
 .element-tools { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -61,6 +60,10 @@ button:disabled:hover { background: white; }
 .fragment-row button svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .fragment-row button svg text { fill: #21618a; stroke: white; stroke-width: 3px; paint-order: stroke fill; font: bold 7px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
 #edit-hint { margin-top: 5px; color: #60798b; font-size: 11px; }
+#edit-preview { position: absolute; inset: 0; pointer-events: none; }
+#edit-atom-preview { position: absolute; width: 38px; height: 38px; border: 3px solid #ef9b27; border-radius: 50%; background: #ef9b2740; box-shadow: 0 0 7px #ef9b27; transform: translate(-50%, -50%); }
+#edit-bond-preview { position: absolute; height: 9px; border-radius: 5px; background: #ef9b27a6; box-shadow: 0 0 7px #ef9b27; transform-origin: left center; }
+#edit-atom-preview[hidden], #edit-bond-preview[hidden] { display: none; }
 #draw-preview { position: absolute; height: 2px; background: #d77818; transform-origin: left center; pointer-events: none; box-shadow: 0 0 2px white; }
 #draw-preview::after { content: ''; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #d77818; border-radius: 50%; background: white; }
 #draw-preview[hidden] { display: none; }
