@@ -3,7 +3,7 @@ import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, ringTemplates, standaloneFragment } from './ligand-fragments.js';
-import { planarizeAromaticRings, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
+import { planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -374,7 +374,11 @@ self.onmessage = event => {
     }
   }
   if (message.type === 'optimizeLigand') {
-    const planarAtoms = planarizeAromaticRings(message.atoms, message.bonds);
+    const projected = planarizeSp2Geometry(message.atoms, message.bonds);
+    const distorted = projected.some((atom, i) =>
+      Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
+        atom.z - message.atoms[i].z) > 0.05);
+    const planarAtoms = distorted ? relaxLigandGeometry(projected, message.bonds) : projected;
     const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
     for (const atom of message.atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
       bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
@@ -399,7 +403,7 @@ self.onmessage = event => {
     if (result?.positions) {
       const positioned = planarAtoms.map((atom, i) => ({ ...atom,
         x: result.positions[i][0], y: result.positions[i][1], z: result.positions[i][2] }));
-      result.positions = planarizeAromaticRings(positioned, message.bonds)
+      result.positions = planarizeSp2Geometry(positioned, message.bonds)
         .map(atom => [atom.x, atom.y, atom.z]);
     }
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });

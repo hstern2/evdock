@@ -12,7 +12,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | --- | --- |
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. |
 | Open a file | Use the upload icon beside Load for a PDB, CIF, mmCIF, or SDF file. Loading returns to Move. |
-| Select / move | Click an object in the canvas or left list to select it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |
+| Select / move | Click an object in the canvas or left list to select only it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |
 | Move the view | Drag empty canvas with the same controls. Scroll to zoom. |
 | Change an atom | Choose C, N, O, S, F, Cl, Br, P, or I; click an atom to change it. Click empty canvas to start a molecule with that atom. |
 | Bond tool | Click a bond to cycle through allowed orders or an atom to add carbon. Click or drag in empty canvas to place ethane. |
@@ -21,7 +21,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | Erase | Choose the eraser; click a highlighted atom or bond to remove it. This can split a molecule into separate pieces. |
 | Inspect / refine | Contacts and clashes update as structures move. Ligand counts and **Optimize** appear in the object list. The lower list shows only protein pairs, with **Optimize**, estimated PRODIGY ΔG, and buried surface area. Hover a protein pair in either the list or the 3D contact display to highlight it in both places. |
 
-New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Aromatic rings stay planar. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Double-click an object name to rename it; show/hide, delete, undo/redo, and Fit view are in the left pane.
+New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Aromatic rings and sp² centers stay planar. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Molecules default to molecule 1, molecule 2, etc.; double-click a name to rename it. Show/hide, delete, undo/redo, and Fit view are in the left pane.
 
 ## Run on Linux
 

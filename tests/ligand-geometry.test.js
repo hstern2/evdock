@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { standaloneRing, fuseRing, buildFragment } from '../src/ligand-fragments.js';
-import { relaxAddedGeometry, relaxLigandGeometry } from '../src/ligand-geometry.js';
+import { planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry, sp2Centers } from '../src/ligand-geometry.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 function angle(atoms, a, center, b) {
@@ -48,6 +48,108 @@ test('phenyl stays planar during local and full geometry optimization', () => {
         (atom.z - a.z) * normal[2]) / norm) < 0.01));
     assert.ok(ring.bonds.every(([i, j]) => Math.abs(distance(optimized[i], optimized[j]) - 1.4) < 0.08));
   }
+});
+
+test('a phenyl substituent stays in the ring plane', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const root = ring.atoms[0];
+  ring.atoms.push({ x: root.x * 1.9, y: root.y * 1.9, z: root.z + 0.6, element: 'C' });
+  ring.bonds.push([0, 6, 1]);
+  const atoms = relaxLigandGeometry(ring.atoms, ring.bonds);
+  const a = atoms[0], b = atoms[1], c = atoms[2];
+  const ab = [b.x - a.x, b.y - a.y, b.z - a.z];
+  const ac = [c.x - a.x, c.y - a.y, c.z - a.z];
+  const normal = [ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  const depth = atoms.map(atom => Math.abs(((atom.x - a.x) * normal[0] +
+    (atom.y - a.y) * normal[1] + (atom.z - a.z) * normal[2]) / Math.hypot(...normal)));
+  assert.ok(Math.max(...depth) < 0.02);
+});
+
+test('fused phenyl rings stay coplanar with bonded lengths after optimization', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const fused = fuseRing(ring.atoms, ring.bonds, 0, 1, 'phenyl');
+  fused.atoms[8].z += 0.5;
+  const atoms = relaxLigandGeometry(fused.atoms, fused.bonds);
+  const a = atoms[0], b = atoms[1], c = atoms[2];
+  const ab = [b.x - a.x, b.y - a.y, b.z - a.z];
+  const ac = [c.x - a.x, c.y - a.y, c.z - a.z];
+  const normal = [ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  assert.ok(atoms.every(atom => Math.abs(((atom.x - a.x) * normal[0] +
+    (atom.y - a.y) * normal[1] + (atom.z - a.z) * normal[2]) / Math.hypot(...normal)) < 0.02));
+  assert.ok(fused.bonds.every(([i, j]) => Math.abs(distance(atoms[i], atoms[j]) - 1.4) < 0.05));
+});
+
+test('a short-bonded phenyl ring remains planar when bond orders are missing', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  ring.atoms[2].z += 0.5;
+  const bonds = ring.bonds.map(([a, b]) => [a, b, 1]);
+  const atoms = relaxLigandGeometry(ring.atoms, bonds);
+  const a = atoms[0], b = atoms[1], c = atoms[2];
+  const ab = [b.x - a.x, b.y - a.y, b.z - a.z];
+  const ac = [c.x - a.x, c.y - a.y, c.z - a.z];
+  const normal = [ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  assert.ok(atoms.every(atom => Math.abs(((atom.x - a.x) * normal[0] +
+    (atom.y - a.y) * normal[1] + (atom.z - a.z) * normal[2]) / Math.hypot(...normal)) < 0.02));
+});
+
+test('five-membered aromatic rings keep their ring angles during optimization', () => {
+  const ring = standaloneRing('furan', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const atoms = relaxLigandGeometry(ring.atoms, ring.bonds);
+  for (let i = 0; i < 5; i++)
+    assert.ok(Math.abs(angle(atoms, (i + 4) % 5, i, (i + 1) % 5) - 108) < 12);
+});
+
+test('carbonyl and alkene sp2 centers relax to planar geometry', () => {
+  const carbonyl = [
+    { x: 0, y: 0, z: 0, element: 'C' }, { x: 1.25, y: 0, z: 0, element: 'O' },
+    { x: -0.7, y: 1.25, z: 0, element: 'C' }, { x: -0.7, y: -1.25, z: 0.6, element: 'C' }
+  ];
+  const flat = relaxLigandGeometry(carbonyl, [[0, 1, 2], [0, 2, 1], [0, 3, 1]]);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const delta = (a, b) => [a.x - b.x, a.y - b.y, a.z - b.z];
+  const plane = cross(delta(flat[1], flat[0]), delta(flat[2], flat[0]));
+  assert.ok(Math.abs(delta(flat[3], flat[0]).reduce((sum, value, i) => sum + value * plane[i], 0) /
+    Math.hypot(...plane)) < 0.02);
+
+  const alkene = [
+    { x: 0, y: 0, z: 0, element: 'C' }, { x: 1.34, y: 0, z: 0, element: 'C' },
+    { x: -0.7, y: 1.2, z: 0, element: 'C' }, { x: 2.04, y: -1.2, z: 0.7, element: 'C' }
+  ];
+  const planar = planarizeSp2Geometry(alkene, [[0, 1, 2], [0, 2, 1], [1, 3, 1]]);
+  const alkenePlane = cross(delta(planar[1], planar[0]), delta(planar[2], planar[0]));
+  assert.ok(Math.abs(delta(planar[3], planar[0]).reduce((sum, value, i) => sum + value * alkenePlane[i], 0) /
+    Math.hypot(...alkenePlane)) < 0.02);
+});
+
+test('a cumulene center is not classified as sp2', () => {
+  const atoms = [0, 1.3, 2.6].map(x => ({ x, y: 0, z: 0, element: 'C' }));
+  const centers = sp2Centers(atoms, [[0, 1, 2], [1, 2, 2]]);
+  assert.equal(centers.has(1), false);
+  assert.equal(centers.has(0), true);
+  assert.equal(centers.has(2), true);
+});
+
+test('an amide nitrogen and its substituent stay in the carbonyl plane', () => {
+  const atoms = [
+    { x: 0, y: 0, z: 0, element: 'C' }, { x: 1.25, y: 0, z: 0, element: 'O' },
+    { x: -0.7, y: 1.2, z: 0, element: 'C' }, { x: -0.7, y: -1.2, z: 0, element: 'N' },
+    { x: -2.1, y: -1.2, z: 0.6, element: 'C' }
+  ];
+  const bonds = [[0, 1, 2], [0, 2, 1], [0, 3, 1], [3, 4, 1]];
+  assert.equal(sp2Centers(atoms, bonds).has(3), true);
+  const result = relaxLigandGeometry(atoms, bonds);
+  const a = result[0], b = result[1], c = result[3], d = result[4];
+  const ab = [b.x - a.x, b.y - a.y, b.z - a.z];
+  const ac = [c.x - a.x, c.y - a.y, c.z - a.z];
+  const ad = [d.x - a.x, d.y - a.y, d.z - a.z];
+  const normal = [ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  assert.ok(Math.abs(ad.reduce((sum, value, i) => sum + value * normal[i], 0) /
+    Math.hypot(...normal)) < 0.02);
 });
 
 test('fused saturated rings relax on entry with local junction motion', () => {

@@ -92,3 +92,25 @@ test('ligand Optimize flattens a distorted phenyl ring', () => {
       .reduce((sum, value, i) => sum + value * normal[i], 0) / Math.hypot(...normal)) < 0.01));
   }
 });
+
+test('ligand Optimize keeps a carbonyl center planar near a protein', () => {
+  send({ type: 'add', group: { id: 816, type: 'protein', atoms: [
+    { x: 5, y: 0, z: 0, element: 'C', residue: 'B1', atomName: 'CA', resName: 'ALA' }
+  ] } });
+  const atoms = [
+    { x: 0, y: 0, z: 0, element: 'C' }, { x: 1.25, y: 0, z: 0, element: 'O' },
+    { x: -0.7, y: 1.25, z: 0, element: 'C' }, { x: -0.7, y: -1.25, z: 0.55, element: 'C' }
+  ];
+  const result = send({ type: 'optimizeLigand', id: 815, atoms,
+    bonds: [[0, 1, 2], [0, 2, 1], [0, 3, 1]],
+    transforms: [{ id: 816, matrix: new Matrix4().toArray() }], targetId: 816 });
+  const points = result.result.positions;
+  const a = points[1].map((value, i) => value - points[0][i]);
+  const b = points[2].map((value, i) => value - points[0][i]);
+  const c = points[3].map((value, i) => value - points[0][i]);
+  const normal = [a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  assert.ok(Math.abs(c.reduce((sum, value, i) => sum + value * normal[i], 0) /
+    Math.hypot(...normal)) < 0.02);
+  assert.ok(Math.abs(distance(points[0], points[1]) - 1.32) < 0.1);
+});

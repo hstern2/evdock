@@ -23,7 +23,14 @@ function aromaticCycles(atoms, bonds) {
       for (const [next, order] of graph[last]) {
         if (next === start && path.length >= 5 && path.length <= 6) {
           const count = doubleBonds + (order >= 2);
-          if (count < 2 || path.some(i => atoms[i].element === 'C' && !doubleCount[i])) continue;
+          const lengths = path.map((index, i) => {
+            const a = atoms[index], b = atoms[path[(i + 1) % path.length]];
+            return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+          }).sort((a, b) => a - b);
+          const shortRing = path.length === 6 && lengths[2] < 1.47 &&
+            lengths[0] > 1.2;
+          if (count < 2 && !shortRing || !shortRing &&
+              path.some(i => atoms[i].element === 'C' && !doubleCount[i])) continue;
           const key = [...path].sort((a, b) => a - b).join(':');
           if (!found.has(key)) found.set(key, path);
         } else if (next > start && path.length < 6 && !path.includes(next))
@@ -35,29 +42,109 @@ function aromaticCycles(atoms, bonds) {
   return [...found.values()];
 }
 
-export function planarizeAromaticRings(atoms, bonds) {
+function planarBonds(atoms, bonds) {
+  const carbonyl = new Set();
+  const result = [];
+  for (const [a, b, order] of bonds) {
+    if (order === 2 || order === 4) result.push([a, b]);
+    if (order === 2 && atoms[a]?.element === 'C' && ['O', 'S'].includes(atoms[b]?.element))
+      carbonyl.add(a);
+    if (order === 2 && atoms[b]?.element === 'C' && ['O', 'S'].includes(atoms[a]?.element))
+      carbonyl.add(b);
+  }
+  for (const [a, b, order] of bonds) if (order === 1) {
+    if (carbonyl.has(a) && atoms[b]?.element === 'N') result.push([a, b]);
+    if (carbonyl.has(b) && atoms[a]?.element === 'N') result.push([b, a]);
+  }
+  return result;
+}
+
+export function sp2Centers(atoms, bonds, cycles = aromaticCycles(atoms, bonds)) {
+  const centers = new Set(), multiple = atoms.map(() => 0), triple = new Set();
+  for (const [a, b, order] of bonds) if ((order === 2 || order === 4) && atoms[a] && atoms[b]) {
+    multiple[a]++; multiple[b]++;
+  } else if (order === 3 && atoms[a] && atoms[b]) {
+    triple.add(a); triple.add(b);
+  }
+  for (let i = 0; i < atoms.length; i++) if (multiple[i] === 1 && !triple.has(i)) centers.add(i);
+  for (const cycle of cycles) for (const index of cycle) centers.add(index);
+  for (const [carbon, nitrogen] of planarBonds(atoms, bonds))
+    if (atoms[carbon]?.element === 'C' && atoms[nitrogen]?.element === 'N') centers.add(nitrogen);
+  return centers;
+}
+
+export function planarizeSp2Geometry(atoms, bonds) {
   const cycles = aromaticCycles(atoms, bonds);
-  if (!cycles.length) return atoms;
+  const sp2 = sp2Centers(atoms, bonds, cycles);
+  if (!sp2.size) return atoms;
   const result = atoms.map(atom => ({ ...atom }));
-  for (let pass = 0; pass < 4; pass++) for (const cycle of cycles) {
-    const center = [0, 0, 0], normal = [0, 0, 0];
-    for (const i of cycle) {
-      center[0] += result[i].x; center[1] += result[i].y; center[2] += result[i].z;
+  const ringEdges = new Set(cycles.flatMap(cycle => cycle.map((index, i) =>
+    pairKey(index, cycle[(i + 1) % cycle.length]))));
+  const flatBonds = planarBonds(atoms, bonds).filter(([a, b]) => !ringEdges.has(pairKey(a, b)));
+  const neighbors = atoms.map(() => []);
+  for (const [a, b] of bonds) if (neighbors[a] && neighbors[b]) {
+    neighbors[a].push(b); neighbors[b].push(a);
+  }
+  const project = (index, a, b, c, bondedTo) => {
+    const p = result[a], q = result[b], r = result[c], target = result[index];
+    const bonded = result[bondedTo];
+    const originalLength = Math.hypot(target.x - bonded.x, target.y - bonded.y, target.z - bonded.z);
+    const ux = q.x - p.x, uy = q.y - p.y, uz = q.z - p.z;
+    const vx = r.x - p.x, vy = r.y - p.y, vz = r.z - p.z;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const length2 = nx * nx + ny * ny + nz * nz;
+    if (length2 < 1e-8) return;
+    const depth = ((target.x - p.x) * nx + (target.y - p.y) * ny + (target.z - p.z) * nz) / length2;
+    target.x -= depth * nx; target.y -= depth * ny; target.z -= depth * nz;
+    const projectedLength = Math.hypot(target.x - bonded.x, target.y - bonded.y, target.z - bonded.z);
+    if (projectedLength > 1e-8) {
+      const scale = originalLength / projectedLength;
+      target.x = bonded.x + (target.x - bonded.x) * scale;
+      target.y = bonded.y + (target.y - bonded.y) * scale;
+      target.z = bonded.z + (target.z - bonded.z) * scale;
     }
-    for (let axis = 0; axis < 3; axis++) center[axis] /= cycle.length;
-    for (let k = 0; k < cycle.length; k++) {
-      const a = result[cycle[k]], b = result[cycle[(k + 1) % cycle.length]];
-      normal[0] += (a.y - b.y) * (a.z + b.z);
-      normal[1] += (a.z - b.z) * (a.x + b.x);
-      normal[2] += (a.x - b.x) * (a.y + b.y);
+  };
+  for (let pass = 0; pass < 4; pass++) {
+    for (const cycle of cycles) {
+      const center = [0, 0, 0], normal = [0, 0, 0];
+      for (const i of cycle) {
+        center[0] += result[i].x; center[1] += result[i].y; center[2] += result[i].z;
+      }
+      for (let axis = 0; axis < 3; axis++) center[axis] /= cycle.length;
+      for (let k = 0; k < cycle.length; k++) {
+        const a = result[cycle[k]], b = result[cycle[(k + 1) % cycle.length]];
+        normal[0] += (a.y - b.y) * (a.z + b.z);
+        normal[1] += (a.z - b.z) * (a.x + b.x);
+        normal[2] += (a.x - b.x) * (a.y + b.y);
+      }
+      const length = Math.hypot(...normal);
+      if (length < 1e-8) continue;
+      for (const i of cycle) {
+        const atom = result[i];
+        const depth = ((atom.x - center[0]) * normal[0] +
+          (atom.y - center[1]) * normal[1] + (atom.z - center[2]) * normal[2]) / length ** 2;
+        atom.x -= depth * normal[0]; atom.y -= depth * normal[1]; atom.z -= depth * normal[2];
+      }
     }
-    const length = Math.hypot(...normal);
-    if (length < 1e-8) continue;
-    for (const i of cycle) {
-      const atom = result[i];
-      const depth = ((atom.x - center[0]) * normal[0] +
-        (atom.y - center[1]) * normal[1] + (atom.z - center[2]) * normal[2]) / length ** 2;
-      atom.x -= depth * normal[0]; atom.y -= depth * normal[1]; atom.z -= depth * normal[2];
+    for (const center of sp2) {
+      const attached = neighbors[center];
+      if (attached.length < 3) continue;
+      const cycle = cycles.find(path => path.includes(center));
+      if (cycle) {
+        const at = cycle.indexOf(center);
+        const first = cycle[(at + 1) % cycle.length];
+        const second = cycle[(at + cycle.length - 1) % cycle.length];
+        for (const other of attached) if (other !== first && other !== second)
+          project(other, center, first, second, center);
+      } else {
+        for (const other of attached.slice(2)) project(other, center, attached[0], attached[1], center);
+      }
+    }
+    for (const [a, b] of flatBonds) {
+      const left = neighbors[a].filter(index => index !== b);
+      const right = neighbors[b].filter(index => index !== a);
+      if (!left.length || !right.length) continue;
+      for (const index of right) project(index, a, b, left[0], b);
     }
   }
   return result;
@@ -73,8 +160,14 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   const terms = [], bondTerms = [], excluded = new Set();
   const aromaticRings = aromaticCycles(atoms, bonds);
   const aromaticEdges = new Set();
-  for (const cycle of aromaticRings) for (let i = 0; i < cycle.length; i++)
+  const aromaticAngles = new Map();
+  const aromaticOpenings = new Map();
+  for (const cycle of aromaticRings) for (let i = 0; i < cycle.length; i++) {
     aromaticEdges.add(pairKey(cycle[i], cycle[(i + 1) % cycle.length]));
+    aromaticOpenings.set(cycle[i], 180 - 360 / cycle.length);
+    aromaticAngles.set(`${cycle[i]}:${pairKey(cycle[(i + cycle.length - 1) % cycle.length],
+      cycle[(i + 1) % cycle.length])}`, 180 - 360 / cycle.length);
+  }
   const ringAtoms = ring?.size ? new Set(ring.fused ?
     [ring.a, ring.b, ...Array.from({ length: count - fixedCount }, (_, i) => fixedCount + i)] :
     Array.from({ length: ring.size }, (_, i) => ring.start + i)) : null;
@@ -89,6 +182,12 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   for (const cycle of aromaticRings) for (let i = 0; i < cycle.length; i++)
     torsions.push({ indices: Array.from({ length: 4 }, (_, offset) => cycle[(i + offset) % cycle.length]),
       target: 0, strength: 8 });
+  const sp2 = sp2Centers(atoms, bonds, aromaticRings);
+  const multipleCount = atoms.map(() => 0);
+  for (const [a, b, order] of bonds) if (atoms[a] && atoms[b] && order >= 2) {
+    multipleCount[a] += order === 3 ? 2 : 1;
+    multipleCount[b] += order === 3 ? 2 : 1;
+  }
   const bondLength = (a, b, order) => aromaticEdges.has(pairKey(a, b)) ? 1.4 :
     (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
     (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
@@ -99,6 +198,20 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     neighbors[b].push([a, ideal, order]);
     excluded.add(pairKey(a, b));
     bondTerms.push([a, b, ideal, 150, false]);
+  }
+  for (const center of sp2) {
+    const attached = neighbors[center];
+    if (attached.length < 3) continue;
+    for (let i = 2; i < attached.length; i++)
+      torsions.push({ indices: [center, attached[0][0], attached[1][0], attached[i][0]],
+        target: 0, strength: 8 });
+  }
+  for (const [a, b] of planarBonds(atoms, bonds)) {
+    if (aromaticEdges.has(pairKey(a, b))) continue;
+    const left = neighbors[a].filter(([index]) => index !== b);
+    const right = neighbors[b].filter(([index]) => index !== a);
+    for (const [i] of left) for (const [j] of right)
+      torsions.push({ indices: [a, b, i, j], target: 0, strength: 8 });
   }
   const mobile = atoms.map((_, i) => i >= fixedCount);
   if (ring?.fused || Number.isInteger(ring?.editedAtom) || ring?.editedAtoms?.length) {
@@ -122,9 +235,12 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       if (!mobile[a] && !mobile[b] && !mobile[center]) continue;
       const element = atoms[center].element;
       const inRing = ringAtoms?.has(center) && ringAtoms.has(a) && ringAtoms.has(b);
-      const angle = inRing && ring.aromatic ? 180 - 360 / ring.size :
-        firstOrder >= 2 || secondOrder >= 2 ? 120 :
-          element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5;
+      const aromaticAngle = inRing && ring.aromatic ? 180 - 360 / ring.size :
+        aromaticAngles.get(`${center}:${pairKey(a, b)}`);
+      const angle = aromaticAngle ?? (multipleCount[center] >= 2 ? 180 :
+        sp2.has(center) ? attached.length === 3 && aromaticOpenings.has(center) ?
+          (360 - aromaticOpenings.get(center)) / 2 : 120 :
+        element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5);
       const target = Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));
       terms.push([a, b, target, 14, false]);
       // A perfectly straight seed has zero transverse gradient for a bent angle.
@@ -237,7 +353,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     gradient.fill(0);
     evaluate(coords, gradient);
   }
-  return planarizeAromaticRings(atoms.map((atom, i) => !mobile[i] ? atom :
+  return planarizeSp2Geometry(atoms.map((atom, i) => !mobile[i] ? atom :
     { ...atom, x: coords[3 * i], y: coords[3 * i + 1], z: coords[3 * i + 2] }), bonds);
 }
 

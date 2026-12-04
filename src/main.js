@@ -2,6 +2,7 @@ import * as NGL from 'ngl';
 import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color } from 'three';
 import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeBondComponents } from './ligand-edit.js';
 import { ringTemplates } from './ligand-fragments.js';
+import { isGroupHovered, nextSelection } from './group-interaction.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
 
@@ -53,9 +54,6 @@ for (const button of document.querySelectorAll('[data-kind="ring"]')) {
   button.title += ' · Drag from atom to attach, click bond to fuse, or click canvas to place';
   button.setAttribute('aria-label', button.title);
 }
-const fragmentNames = { bond: 'Ethane', C: 'Carbon', N: 'Nitrogen', O: 'Oxygen', S: 'Sulfur', F: 'Fluorine',
-  CL: 'Chlorine', BR: 'Bromine', P: 'Phosphorus', I: 'Iodine',
-  phenyl: 'Benzene', cyclopentyl: 'Cyclopentane', cyclohexyl: 'Cyclohexane' };
 const tooltip = document.createElement('div');
 tooltip.id = 'tooltip';
 tooltip.setAttribute('role', 'tooltip');
@@ -238,6 +236,7 @@ const ligandSelected = NGL.ColormakerRegistry.addScheme(function () {
 const polymerHetero = new Set(['MSE', 'SEC', 'SEP', 'TPO', 'PTR', 'HYP', 'CSO', 'CME']);
 let historyIndex = 0;
 let sourceCount = 0;
+let moleculeCount = 0;
 let loadCount = 0;
 let loadQueue = Promise.resolve();
 let gesture = null;
@@ -281,16 +280,16 @@ const clashMarkers = [];
 
 function ppiKey(a, b) { return [a, b].sort((x, y) => x - y).join('|'); }
 function isHoveredGroup(group) {
-  return hovered === group || hoveredPpi?.groups.includes(group);
+  return isGroupHovered(group, hovered, hoveredPpi);
 }
 function updatePpiHoverStyles() {
   for (const [key, card] of ppiCards) {
-    card.classList.toggle('hovered', hoveredPpi?.key === key ||
-      !hoveredPpi && hovered?.type === 'protein' && card.ppiGroups.includes(hovered));
+    card.classList.toggle('hovered', hovered ?
+      hovered.type === 'protein' && card.ppiGroups.includes(hovered) : hoveredPpi?.key === key);
   }
   for (let i = 0; i < overlayLines.length; i++) {
     const line = overlayLines[i];
-    const active = hoveredPpi?.key === ppiKey(line.groupA.id, line.groupB.id);
+    const active = !hovered && hoveredPpi?.key === ppiKey(line.groupA.id, line.groupB.id);
     contactMesh.setColorAt(i, new Color(active ? '#f0a329' : contactColors[line.kind]));
   }
   if (contactMesh.instanceColor) contactMesh.instanceColor.needsUpdate = true;
@@ -312,7 +311,7 @@ function groupColor(group) {
   return isHoveredGroup(group) && !editGroup && !drawMode ? '#43b5cc' : group.baseColor;
 }
 function groupLabel(group) {
-  if (group.renamed) return group.name;
+  if (group.type === 'ligand' || group.renamed) return group.name;
   return group.name === group.sourceName || group.sourceName.startsWith(group.name + ' ') ?
     group.sourceName : `${group.sourceName} · ${group.name}`;
 }
@@ -368,10 +367,8 @@ function hoverGroup(group) {
   if (hovered === group) return;
   const previous = hovered;
   hovered = group;
-  if (!editGroup && !drawMode) {
-    colorGroup(previous);
-    colorGroup(group);
-  }
+  if (!editGroup && !drawMode)
+    for (const item of new Set([previous, group, ...(hoveredPpi?.groups || [])])) colorGroup(item);
   for (const item of groups) {
     item.row?.classList.toggle('hovered', !editGroup && !drawMode && isHoveredGroup(item));
   }
@@ -388,8 +385,7 @@ function selectGroups(next) {
   }
 }
 function selectGroup(group, toggle = false) {
-  if (toggle) selectGroups(selected.has(group) ? [...selected].filter(item => item !== group) : [...selected, group]);
-  else if (!selected.has(group)) selectGroups(group ? [group] : []);
+  selectGroups(nextSelection(selected, group, toggle));
 }
 stage.signals.hovered.add(pick => {
   if (!gesture) {
@@ -489,7 +485,7 @@ function parsePdb(text, sourceName) {
     if (!buckets.has(key)) {
       buckets.set(key, {
         type: ligand ? 'ligand' : 'protein',
-        name: ligand ? residue + ' ' + chain + line.slice(22, 26).trim() : 'Chain ' + chain,
+        name: ligand ? '' : 'Chain ' + chain,
         sourceName, atoms: []
       });
     }
@@ -898,7 +894,7 @@ function placeStandalone(x, y, preferred = null) {
   optimizationPending = true;
   status('');
   const revision = ++analysisRevision;
-  pendingPlacedFragment = { revision, kind: editTool };
+  pendingPlacedFragment = { revision };
   updateHistoryButtons();
   analysis.postMessage({ type: 'placeFragment', revision, kind: editTool,
     center: point.toArray(), right: right.toArray(), up: up.toArray(), preferred, id: null,
@@ -906,13 +902,11 @@ function placeStandalone(x, y, preferred = null) {
 }
 async function completePlacedFragment(data) {
   if (!pendingPlacedFragment || data.revision !== pendingPlacedFragment.revision) return;
-  const { kind } = pendingPlacedFragment;
   pendingPlacedFragment = null;
   try {
     if (!data.result?.atoms?.length) throw new Error('Group could not be placed.');
-    const name = fragmentNames[kind] || kind[0].toUpperCase() + kind.slice(1);
-    const group = (await addStructure(ligandSdf(data.result.atoms, data.result.bonds, name),
-      name, 'sdf', false))[0];
+    const group = (await addStructure(ligandSdf(data.result.atoms, data.result.bonds, 'Molecule'),
+      'Molecule', 'sdf', false))[0];
     drawMode = false;
     editGroup = group;
     recordAction({ type: 'create', group, index: groups.indexOf(group) });
@@ -949,13 +943,12 @@ async function applyRemovedLigandGraph(group, before, parts) {
     return;
   }
   const after = { ...before, ...parts[0] };
-  const fragments = parts.slice(1).map((part, i) => ({
-    name: `${group.name} fragment ${i + 2}`,
+  const fragments = parts.slice(1).map(part => ({
     sdf: ligandSdf(part.atoms.map(atom => {
       const point = world(group, atom);
       return { x: point.x, y: point.y, z: point.z, element: atom.element,
         formalCharge: atom.formalCharge };
-    }), part.bonds, `${group.name} fragment ${i + 2}`)
+    }), part.bonds, 'Molecule')
   }));
   optimizationPending = true;
   updateHistoryButtons();
@@ -963,9 +956,7 @@ async function applyRemovedLigandGraph(group, before, parts) {
   try {
     await applyLigandGraph(group, after);
     for (const fragment of fragments) {
-      const child = (await addStructure(fragment.sdf, fragment.name, 'sdf', false))[0];
-      child.name = fragment.name;
-      child.renamed = true;
+      const child = (await addStructure(fragment.sdf, 'Molecule', 'sdf', false))[0];
       children.push({ group: child, index: groups.indexOf(child) });
     }
     recordAction(fragments.length ? { type: 'splitLigand', group, before, after, children } :
@@ -1669,7 +1660,11 @@ function renderGroups() {
     row.className = 'group' + (group.hidden ? ' is-hidden' : '') + (selected.has(group) ? ' selected' : '');
     row.dataset.type = group.type;
     row.classList.toggle('hovered', !editGroup && !drawMode && isHoveredGroup(group));
-    row.addEventListener('mouseenter', () => { if (!group.hidden) hoverGroup(group); });
+    row.addEventListener('mouseenter', () => {
+      if (group.hidden) return;
+      if (hoveredPpi) hoverPpi(null, null, null);
+      hoverGroup(group);
+    });
     row.addEventListener('mouseleave', () => hoverGroup(null));
     row.addEventListener('click', event => {
       if (event.target.closest('.group-icon, .pair-optimize, .group-rename') ||
@@ -1691,12 +1686,11 @@ function renderGroups() {
     const label = document.createElement('button');
     label.className = 'group-label';
     label.textContent = groupLabel(group);
-    label.title = editing ? `Edit ${group.name} · Double-click to rename` :
+    label.title = editing ? `Rename ${group.name}` :
       `Select ${group.name} · Shift-click to add or remove · Double-click to rename`;
     label.setAttribute('aria-label', label.title);
     label.disabled = loadCount > 0 || !!gesture || optimizationPending;
-    label.addEventListener('dblclick', event => {
-      event.stopPropagation();
+    const startRename = () => {
       if (loadCount || gesture || optimizationPending) return;
       const input = document.createElement('input');
       input.className = 'group-rename';
@@ -1716,6 +1710,15 @@ function renderGroups() {
         if (!canceled && renameGroup(group, input.value)) return;
         renderGroups();
       }, { once: true });
+    };
+    label.addEventListener('click', event => {
+      if (!editing) return;
+      event.stopPropagation();
+      startRename();
+    });
+    label.addEventListener('dblclick', event => {
+      event.stopPropagation();
+      if (!editing) startRename();
     });
     const visibility = document.createElement('button');
     visibility.className = 'group-icon group-visibility';
@@ -1855,18 +1858,17 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
   }
   const parsed = parsePdb(text, sourceName);
   if (!parsed.length) throw new Error('No atoms found.');
-  if (format === 'sdf') {
-    parsed[0].name = structure.id || 'Ligand';
-    parsed[0].nglStructure = structure;
-  }
+  if (format === 'sdf') parsed[0].nglStructure = structure;
   const source = ++sourceCount;
   const existing = [...groups];
   const usedColors = new Set(groups.map(group => group.paletteSlot));
   const paletteSlot = colors.findIndex((_, index) => !usedColors.has(index));
   const colorSlot = paletteSlot >= 0 ? paletteSlot : new Set(groups.map(group => group.source)).size % colors.length;
   const added = [];
+  const previousMoleculeCount = moleculeCount;
   try {
     for (const group of parsed) {
+      if (group.type === 'ligand') group.name = `molecule ${++moleculeCount}`;
       group.source = source;
       group.paletteSlot = colorSlot;
       group.id = ++groupId;
@@ -1889,6 +1891,7 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
     await waitForViewer();
     if (placeApart) separateNewSource(existing, added);
   } catch (error) {
+    moleculeCount = previousMoleculeCount;
     for (const group of added) {
       groups.splice(groups.indexOf(group), 1);
       stage.removeComponent(group.component);
