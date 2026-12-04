@@ -21,7 +21,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | Erase | Choose the eraser; click a highlighted atom or bond to remove it. This can split a molecule into separate pieces. |
 | Inspect / refine | Contacts and clashes update as structures move. Ligand counts and **Optimize** appear in the object list. The lower list shows only protein pairs, with **Optimize**, estimated PRODIGY ΔG, and buried surface area. Hover a protein pair in either the list or the 3D contact display to highlight it in both places. |
 
-New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, and Fit view are in the left pane.
+New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename with the pencil beside an object; show/hide, delete, undo/redo, and Fit view are in the left pane.
 
 ## Run on Linux
 

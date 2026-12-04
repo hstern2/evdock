@@ -1,3 +1,5 @@
+import { relaxAddedGeometry } from './ligand-geometry.js';
+
 const covalent = { C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
 const radii = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
 const valence = { C: 4, N: 3, O: 2, S: 2, P: 3, F: 1, CL: 1, BR: 1, I: 1 };
@@ -289,25 +291,34 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
     if (state.energy - next.energy < 1e-5) break;
     state = evaluate(true);
   }
-  const finalDistance = Math.hypot(coords[3 * start] - coords[3 * end],
-    coords[3 * start + 1] - coords[3 * end + 1], coords[3 * start + 2] - coords[3 * end + 2]);
   function volume(points, center, a, b, c) {
     const v = index => [0, 1, 2].map(axis => points[3 * index + axis] - points[3 * center + axis]);
     const x = v(a), y = v(b), z = v(c);
     return x[0] * (y[1] * z[2] - y[2] * z[1]) +
       x[1] * (y[2] * z[0] - y[0] * z[2]) + x[2] * (y[0] * z[1] - y[1] * z[0]);
   }
-  if (Math.abs(finalDistance - ideal) > 0.15 || bonds.some(([a, b]) => !changed(a, b) &&
-    Math.abs(Math.hypot(coords[3 * a] - coords[3 * b], coords[3 * a + 1] - coords[3 * b + 1],
-      coords[3 * a + 2] - coords[3 * b + 2]) - length(xyz(atoms[a]), xyz(atoms[b]))) > 0.2) ||
-      adjacent.some((allNeighbors, center) => {
+  function valid(points) {
+    const separation = Math.hypot(points[3 * start] - points[3 * end],
+      points[3 * start + 1] - points[3 * end + 1], points[3 * start + 2] - points[3 * end + 2]);
+    return Math.abs(separation - ideal) <= 0.15 && !bonds.some(([a, b]) => !changed(a, b) &&
+      Math.abs(Math.hypot(points[3 * a] - points[3 * b], points[3 * a + 1] - points[3 * b + 1],
+        points[3 * a + 2] - points[3 * b + 2]) - length(xyz(atoms[a]), xyz(atoms[b]))) > 0.2) &&
+      !adjacent.some((allNeighbors, center) => {
         const neighbors = replace ? allNeighbors : allNeighbors.filter(index => !(center === start && index === end ||
           center === end && index === start));
         if (neighbors.length < 3) return false;
         const [a, b, c] = neighbors;
         const before = volume(origin, center, a, b, c);
-        return Math.abs(before) > 0.5 && volume(coords, center, a, b, c) * before < 0.2 * before ** 2;
-      })) return null;
+        return Math.abs(before) > 0.5 && volume(points, center, a, b, c) * before < 0.2 * before ** 2;
+      });
+  }
+  if (!valid(coords)) {
+    if (replace) return null;
+    const relaxed = relaxAddedGeometry(atoms, edges, atoms.length, environment,
+      { editedAtoms: [start, end] });
+    const points = Float64Array.from(relaxed.flatMap(atom => xyz(atom)));
+    return valid(points) ? relaxed.map(atom => xyz(atom)) : null;
+  }
   return atoms.map((_, i) => [coords[3 * i], coords[3 * i + 1], coords[3 * i + 2]]);
 }
 

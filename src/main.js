@@ -17,15 +17,14 @@ document.getElementById('app').innerHTML = [
   '<div class="load-row"><input id="fetch-input" aria-label="Enter protein or molecule name, ID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES · Enter to load" placeholder="enter protein or molecule name, ID, or SMILES"><button id="fetch">Load</button><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><input id="upload-input" type="file" accept=".pdb,.cif,.mmcif,.sdf" hidden></div>',
   '<div id="search-results" hidden></div>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M12 2 9 5m3-3 3 3m-3 17-3-3m3 3 3-3M2 12l3-3m-3 3 3 3m17-3-3-3m3 3-3 3"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
   '<section class="edit-toolbar" role="toolbar" aria-label="Edit tools"><div class="element-tools">',
   '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order, atom to add carbon, or canvas to place ethane · Drag between atoms to connect" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
   ...atomTools.map(element => `<button data-element="${element}" title="${element} · Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
   '</div><div class="element-tools ring-tools">',
   ...Object.entries(ringLabels).map(([kind, label]) => `<button data-fragment="${kind}" data-kind="ring" title="${label} · Drag from atom to attach; click bond to fuse; click space to place">${label}</button>`),
   '</div></section>',
-  '<section id="edit-tools" hidden><label class="name-row" id="name-row" hidden>Rename<input id="molecule-name" type="text" maxlength="80" aria-label="Rename ligand"></label></section>',
-  '<section id="interface-section" hidden aria-label="Protein interfaces"><div id="interfaces"></div></section>',
+  '<section id="interface-section" hidden aria-label="Protein interfaces"><h2>INTERFACES</h2><div id="interfaces"></div></section>',
   '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
@@ -1755,9 +1754,6 @@ function renderGroups() {
   }
   refreshLigandRows();
   updatePointerCursor();
-  $('edit-tools').hidden = !editGroup;
-  $('name-row').hidden = !editGroup;
-  if (editGroup && document.activeElement !== $('molecule-name')) $('molecule-name').value = editGroup.name;
   $('viewport').title = !editing ?
     'Click to select, Shift-click to add · Left drag rotates · Right, Ctrl or Shift drag translates' :
     editTool === 'erase' ? 'Click highlighted atom or bond to erase' :
@@ -1801,9 +1797,12 @@ async function mountGroup(group, add = true) {
       group.baseColor = ligandColors;
       const heavy = group.type === 'ligand' ? group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D') : [];
       const bonded = group.component.structure.bondStore.count > 0;
-      group.representation = group.component.addRepresentation('ball+stick', { colorScheme: ligandColors,
-        sele: heavy.length ? 'not _H' : '', scale: bonded ? group.type === 'protein' ? 0.55 : 0.8 : 0.1,
-        aspectRatio: 1.8, multipleBond: 'symmetric' });
+      const style = group.type === 'ligand' ?
+        { radiusType: 'size', radius: 0.2, scale: 1 } :
+        { scale: bonded ? 0.55 : 0.1, aspectRatio: 1.8 };
+      group.representation = group.component.addRepresentation(group.type === 'ligand' ? 'licorice' : 'ball+stick',
+        { colorScheme: ligandColors, sele: heavy.length ? 'not _H' : '',
+          multipleBond: 'symmetric', ...style });
       group.fitAtoms = heavy.length ? heavy : group.atoms;
     }
     if (add) groups.push(group);
@@ -2002,7 +2001,6 @@ function updateHistoryButtons() {
   $('redo').disabled = locked || historyIndex === history.length;
   $('fit').disabled = locked || visibleGroups().length === 0;
   $('move-mode').disabled = locked;
-  $('molecule-name').disabled = locked;
   document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => {
     button.disabled = locked;
   });
@@ -2477,13 +2475,6 @@ $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('move-mode').addEventListener('click', () => stopEditing());
-$('molecule-name').addEventListener('change', event => {
-  if (!editGroup || !renameGroup(editGroup, event.target.value)) event.target.value = editGroup?.name || '';
-});
-$('molecule-name').addEventListener('keydown', event => {
-  if (event.key === 'Enter') event.target.blur();
-  else if (event.key === 'Escape') { event.target.value = editGroup?.name || ''; event.target.blur(); }
-});
 document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => button.addEventListener('click', () => {
   const tool = button.dataset.tool || button.dataset.element || button.dataset.fragment || 'erase';
   if (!editGroup && !drawMode) startDrawing(tool);

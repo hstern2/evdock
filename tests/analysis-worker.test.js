@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { standaloneRing } from '../src/ligand-fragments.js';
+import { relaxAddedGeometry } from '../src/ligand-geometry.js';
+import { addAtomPosition } from '../src/ligand-edit.js';
 
 const messages = [];
 globalThis.self = { postMessage: message => messages.push(message) };
@@ -30,4 +33,15 @@ test('closing a ring returns relaxed coordinates for the entire local ring', () 
     bonds: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1]], start: 0, end: 4, order: 1 });
   assert.equal(result.positions.length, 5);
   assert.ok(Math.abs(distance(result.positions[0], result.positions[4]) - 1.54) < 0.07);
+});
+
+test('worker closes a one-carbon bridge across cyclohexane', () => {
+  const ring = standaloneRing('cyclohexyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const atoms = relaxAddedGeometry(ring.atoms, ring.bonds, 0, [],
+    { size: 6, aromatic: false, start: 0 });
+  const [x, y, z] = addAtomPosition(atoms, ring.bonds, 0, 'C', [], 1, [-1, 0, 0]);
+  const result = send({ type: 'closeRing', atoms: [...atoms, { x, y, z, element: 'C' }],
+    bonds: [...ring.bonds, [0, 6, 1]], start: 6, end: 3, order: 1 });
+  assert.equal(result.positions.length, 7);
+  assert.ok(Math.abs(distance(result.positions[6], result.positions[3]) - 1.54) < 0.1);
 });

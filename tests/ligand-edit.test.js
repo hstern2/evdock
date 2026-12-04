@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addAtomPosition, matchRingBondOrder, canChangeAtom, canCloseRing, canGrow, canSetBondOrder, nextAllowedBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents, removeBondComponents } from '../src/ligand-edit.js';
+import { standaloneRing } from '../src/ligand-fragments.js';
+import { relaxAddedGeometry } from '../src/ligand-geometry.js';
 
 const atom = (x, y, z, element = 'C') => ({ x, y, z, element });
 
@@ -109,6 +111,26 @@ test('ring closure joins two nonbonded atoms with a local geometry relaxation', 
   assert.equal(positions.length, 5);
   assert.ok(Math.abs(Math.hypot(...positions[0].map((v, i) => v - positions[4][i])) - 1.54) < 0.15);
   assert.deepEqual(atoms[0], atom(radius, 0, -0.1));
+});
+
+test('one and two carbon bridges close across cyclohexane', () => {
+  const ring = standaloneRing('cyclohexyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const base = relaxAddedGeometry(ring.atoms, ring.bonds, 0, [],
+    { size: 6, aromatic: false, start: 0 });
+  for (const length of [1, 2]) {
+    const atoms = [...base], bonds = [...ring.bonds];
+    let anchor = 0;
+    for (let i = 0; i < length; i++) {
+      const [x, y, z] = addAtomPosition(atoms, bonds, anchor, 'C', [], 1, [-1, 0, 0]);
+      atoms.push({ x, y, z, element: 'C' });
+      bonds.push([anchor, atoms.length - 1, 1]);
+      anchor = atoms.length - 1;
+    }
+    const positions = closeRingGeometry(atoms, bonds, anchor, 3);
+    assert.ok(positions, `${length} carbon bridge should close`);
+    assert.ok(Math.abs(Math.hypot(...positions[anchor].map((value, axis) =>
+      value - positions[3][axis])) - 1.54) < 0.15);
+  }
 });
 
 test('a requested ring bond order rearranges neighboring double bonds', () => {
