@@ -30,6 +30,26 @@ test('cyclopentane keeps a puckered envelope after relaxation', () => {
   assert.ok(placed.bonds.every(([a, b]) => Math.abs(distance(atoms[a], atoms[b]) - 1.54) < 0.05));
 });
 
+test('phenyl stays planar during local and full geometry optimization', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  ring.atoms[2].z += 0.65;
+  for (const optimized of [
+    relaxAddedGeometry(ring.atoms, ring.bonds, 0, [], { size: 6, aromatic: true, start: 0 }),
+    relaxLigandGeometry(ring.atoms, ring.bonds)
+  ]) {
+    const a = optimized[0], b = optimized[1], c = optimized[2];
+    const ab = [b.x - a.x, b.y - a.y, b.z - a.z];
+    const ac = [c.x - a.x, c.y - a.y, c.z - a.z];
+    const normal = [ab[1] * ac[2] - ab[2] * ac[1],
+      ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+    const norm = Math.hypot(...normal);
+    assert.ok(optimized.every(atom => Math.abs(
+      ((atom.x - a.x) * normal[0] + (atom.y - a.y) * normal[1] +
+        (atom.z - a.z) * normal[2]) / norm) < 0.01));
+    assert.ok(ring.bonds.every(([i, j]) => Math.abs(distance(optimized[i], optimized[j]) - 1.4) < 0.08));
+  }
+});
+
 test('fused saturated rings relax on entry with local junction motion', () => {
   const placed = standaloneRing('cyclohexyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
   placed.atoms = relaxAddedGeometry(placed.atoms, placed.bonds, 0, [],
@@ -49,6 +69,24 @@ test('fused saturated rings relax on entry with local junction motion', () => {
   const extended = relaxAddedGeometry(next.atoms, next.bonds, 10, [],
     { size: 6, aromatic: false, fused: true, a: 6, b: 7 });
   assert.ok(next.bonds.slice(11).every(([a, b]) => Math.abs(distance(extended[a], extended[b]) - 1.54) < 0.06));
+});
+
+test('three fused rings meet at a valid carbon junction', () => {
+  const first = standaloneRing('cyclohexyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  first.atoms = relaxAddedGeometry(first.atoms, first.bonds, 0, [],
+    { size: 6, aromatic: false, start: 0 });
+  const second = fuseRing(first.atoms, first.bonds, 0, 1, 'cyclohexyl');
+  second.atoms = relaxAddedGeometry(second.atoms, second.bonds, 6, [],
+    { size: 6, aromatic: false, fused: true, a: 0, b: 1 });
+  const third = fuseRing(second.atoms, second.bonds, 1, 2, 'cyclohexyl');
+  assert.ok(third);
+  const atoms = relaxAddedGeometry(third.atoms, third.bonds, 10, [],
+    { size: 6, aromatic: false, fused: true, a: 1, b: 2 });
+  const degree = atoms.map(() => 0);
+  for (const [a, b] of third.bonds) { degree[a]++; degree[b]++; }
+  assert.equal(degree[1], 4);
+  assert.ok(degree.every(value => value <= 4));
+  assert.ok(third.bonds.every(([a, b]) => Math.abs(distance(atoms[a], atoms[b]) - 1.54) < 0.07));
 });
 
 test('new functional groups relax with typed root fixed', () => {

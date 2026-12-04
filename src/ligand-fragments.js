@@ -18,7 +18,11 @@ export const ringTemplates = {
   morpholine: { elements: ['C', 'C', 'O', 'C', 'C', 'N'], doubles: [], side: 1.5 }
 };
 
-export function standaloneBond(center, right, up, environment = []) {
+export function standaloneBond(center, right, up, environment = [], preferred = null) {
+  if (preferred) return { atoms: [0, 1].map(index => {
+    const point = center.map((value, axis) => value + index * 1.54 * preferred[axis]);
+    return { x: point[0], y: point[1], z: point[2], element: 'C' };
+  }), bonds: [[0, 1, 1]] };
   const nearby = environment.filter(atom => distance(xyz(atom), center) < 8);
   const normal = unit(cross(right, up));
   let best = null;
@@ -39,8 +43,8 @@ export function standaloneBond(center, right, up, environment = []) {
   return { atoms: best.atoms, bonds: [[0, 1, 1]] };
 }
 
-export function standaloneFragment(kind, center, right, up, environment = []) {
-  if (kind === 'bond') return standaloneBond(center, right, up, environment);
+export function standaloneFragment(kind, center, right, up, environment = [], preferred = null) {
+  if (kind === 'bond') return standaloneBond(center, right, up, environment, preferred);
   if (ringTemplates[kind]) return standaloneRing(kind, center, right, up, environment);
   const root = { x: center[0], y: center[1], z: center[2],
     element: kind === 'methoxy' ? 'O' : kind === 'cf3' || kind === 'cooh' ||
@@ -97,10 +101,14 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
   const edge = unit(end.map((value, axis) => value - start[axis]));
   const midpoint = start.map((value, axis) => (value + end[axis]) / 2);
   const attached = [];
+  const neighborsA = [], neighborsB = [];
   for (const [first, second] of bonds) {
-    if (first === a && second !== b || first === b && second !== a) attached.push(atoms[second]);
-    if (second === a && first !== b || second === b && first !== a) attached.push(atoms[first]);
+    if (first === a && second !== b || second === a && first !== b)
+      neighborsA.push(atoms[first === a ? second : first]);
+    if (first === b && second !== a || second === b && first !== a)
+      neighborsB.push(atoms[first === b ? second : first]);
   }
+  attached.push(...neighborsA, ...neighborsB);
   const occupied = [0, 0, 0];
   for (const atom of attached) {
     const delta = xyz(atom).map((value, axis) => value - midpoint[axis]);
@@ -151,6 +159,15 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
         placed.push({ x: point[0], y: point[1], z: point[2], element: ring.elements[template[i]] });
       }
       let score = attached.length ? 0.4 * (1 - Math.cos(angle)) : 0;
+      for (const [junction, newAtom, neighbors] of [[atoms[a], placed.at(-1), neighborsA],
+        [atoms[b], placed[0], neighborsB]]) {
+        const addedDirection = unit(xyz(newAtom).map((value, axis) => value - xyz(junction)[axis]));
+        for (const neighbor of neighbors) {
+          const existingDirection = unit(xyz(neighbor).map((value, axis) => value - xyz(junction)[axis]));
+          const cosine = addedDirection.reduce((sum, value, axis) => sum + value * existingDirection[axis], 0);
+          score += 2 * (cosine + (ring.doubles.length ? 0.5 : 1 / 3)) ** 2;
+        }
+      }
       for (const atom of placed) {
         for (const other of nearbyExisting) {
           const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 1.1;

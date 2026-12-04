@@ -19,7 +19,7 @@ document.getElementById('app').innerHTML = [
   '<div id="status" role="status"></div><div id="groups"></div></section>',
   '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
   '<section class="edit-toolbar" role="toolbar" aria-label="Edit tools"><div class="element-tools">',
-  '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order, atom to add carbon, or canvas to place ethane · Drag between atoms to connect" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
+  '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order; click atom to add carbon · Click or drag space to draw ethane" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
   ...atomTools.map(element => `<button data-element="${element}" title="${element} · Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
   '</div><div class="element-tools ring-tools">',
   ...Object.entries(ringLabels).map(([kind, label]) => `<button data-fragment="${kind}" data-kind="ring" title="${label} · Drag from atom to attach; click bond to fuse; click space to place">${label}</button>`),
@@ -384,6 +384,7 @@ function selectGroups(next) {
   for (const group of new Set([...previous, ...selected])) {
     colorGroup(group);
     group.row?.classList.toggle('selected', selected.has(group));
+    group.row?.querySelector('.badge')?.setAttribute('aria-pressed', String(selected.has(group)));
   }
 }
 function selectGroup(group, toggle = false) {
@@ -883,7 +884,7 @@ function pointOnViewPlane(x, y) {
     .applyMatrix4(viewer.rotationGroup.matrix.clone().invert())
     .sub(viewer.translationGroup.position);
 }
-function placeStandalone(x, y) {
+function placeStandalone(x, y, preferred = null) {
   if ((!drawMode && !editGroup) || loadCount || optimizationPending) return;
   if (!visibleGroups().length) {
     stage.viewerControls.distance(10);
@@ -900,7 +901,7 @@ function placeStandalone(x, y) {
   pendingPlacedFragment = { revision, kind: editTool };
   updateHistoryButtons();
   analysis.postMessage({ type: 'placeFragment', revision, kind: editTool,
-    center: point.toArray(), right: right.toArray(), up: up.toArray(), id: null,
+    center: point.toArray(), right: right.toArray(), up: up.toArray(), preferred, id: null,
     transforms: visibleGroups().map(group => ({ id: group.id, matrix: group.component.matrix.toArray() })) });
 }
 async function completePlacedFragment(data) {
@@ -1670,27 +1671,32 @@ function renderGroups() {
     row.classList.toggle('hovered', !editGroup && !drawMode && isHoveredGroup(group));
     row.addEventListener('mouseenter', () => { if (!group.hidden) hoverGroup(group); });
     row.addEventListener('mouseleave', () => hoverGroup(null));
+    row.addEventListener('click', event => {
+      if (event.target.closest('.group-icon, .pair-optimize, .group-rename') ||
+          group.hidden || loadCount || gesture || optimizationPending) return;
+      if (editing) { if (group.type === 'ligand') startEditing(group); }
+      else selectGroup(group, event.shiftKey);
+    });
     group.row = row;
-    const badge = document.createElement('span');
+    const badge = document.createElement('button');
     badge.className = 'badge ' + group.type;
+    badge.type = 'button';
     badge.textContent = group.type === 'protein' ? 'P' : 'L';
+    badge.title = editing ? `Edit ${group.name}` :
+      `Select ${group.name} · Shift-click to add or remove`;
+    badge.setAttribute('aria-label', badge.title);
+    badge.setAttribute('aria-pressed', String(selected.has(group)));
+    badge.disabled = group.hidden || loadCount > 0 || !!gesture || optimizationPending ||
+      editing && group.type !== 'ligand';
     const label = document.createElement('button');
     label.className = 'group-label';
     label.textContent = groupLabel(group);
-    label.disabled = group.hidden || editing && group.type !== 'ligand' || loadCount > 0 ||
-      !!gesture || optimizationPending;
-    label.addEventListener('click', event => {
-      if (editing) startEditing(group);
-      else selectGroup(group, event.shiftKey);
-    });
-    const rename = document.createElement('button');
-    rename.className = 'group-icon group-rename-button';
-    rename.type = 'button';
-    rename.title = 'Rename ' + group.name;
-    rename.setAttribute('aria-label', rename.title);
-    rename.disabled = loadCount > 0 || !!gesture || optimizationPending;
-    rename.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17h4l10-10-4-4L3 13v4ZM11 5l4 4"/></svg>';
-    rename.addEventListener('click', () => {
+    label.title = editing ? `Edit ${group.name} · Double-click to rename` :
+      `Select ${group.name} · Shift-click to add or remove · Double-click to rename`;
+    label.setAttribute('aria-label', label.title);
+    label.disabled = loadCount > 0 || !!gesture || optimizationPending;
+    label.addEventListener('dblclick', event => {
+      event.stopPropagation();
       if (loadCount || gesture || optimizationPending) return;
       const input = document.createElement('input');
       input.className = 'group-rename';
@@ -1722,7 +1728,7 @@ function renderGroups() {
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M8.6 5.2A8.4 8.4 0 0 1 10 5c4.6 0 7.5 5 7.5 5a11.4 11.4 0 0 1-2.1 2.6M5.5 6.5C3.6 8 2.5 10 2.5 10S5.4 15 10 15c.9 0 1.7-.2 2.5-.5"/></svg>' :
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10S5.4 5 10 5s7.5 5 7.5 5-2.9 5-7.5 5-7.5-5-7.5-5Z"/><circle cx="10" cy="10" r="2.2"/></svg>';
     visibility.addEventListener('click', () => toggleVisibility(group));
-    row.append(badge, label, rename, visibility);
+    row.append(badge, label, visibility);
     const remove = document.createElement('button');
     remove.className = 'group-icon group-delete';
     remove.type = 'button';
@@ -1758,7 +1764,7 @@ function renderGroups() {
     'Click to select, Shift-click to add · Left drag rotates · Right, Ctrl or Shift drag translates' :
     editTool === 'erase' ? 'Click highlighted atom or bond to erase' :
       ringTemplates[editTool] ? 'Drag from atom to attach ring · Click bond to fuse · Click space to place ring' :
-        editTool === 'bond' ? 'Click bond to cycle order · Click atom to add carbon · Click space to place ethane' :
+        editTool === 'bond' ? 'Click bond to cycle order · Click atom to add carbon · Click or drag space to draw ethane' :
         'Click atom to change it · Drag from atom to add or connect · Click space to place';
   document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => {
     const active = editing && (button.dataset.element === editTool || button.dataset.fragment === editTool ||
@@ -1798,9 +1804,9 @@ async function mountGroup(group, add = true) {
       const heavy = group.type === 'ligand' ? group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D') : [];
       const bonded = group.component.structure.bondStore.count > 0;
       const style = group.type === 'ligand' ?
-        { radiusType: 'size', radius: 0.2, scale: 1 } :
+        { radiusType: 'size', radius: bonded ? 0.25 : 0.45, aspectRatio: 1 } :
         { scale: bonded ? 0.55 : 0.1, aspectRatio: 1.8 };
-      group.representation = group.component.addRepresentation(group.type === 'ligand' ? 'licorice' : 'ball+stick',
+      group.representation = group.component.addRepresentation(group.type === 'ligand' && bonded ? 'licorice' : 'ball+stick',
         { colorScheme: ligandColors, sele: heavy.length ? 'not _H' : '',
           multipleBond: 'symmetric', ...style });
       group.fitAtoms = heavy.length ? heavy : group.atoms;
@@ -2005,9 +2011,9 @@ function updateHistoryButtons() {
     button.disabled = locked;
   });
   const editing = !!editGroup || drawMode;
-  document.querySelectorAll('.group-icon, .group-label, .group-rename').forEach(button => {
+  document.querySelectorAll('.group-icon, .group-label, .group-rename, .badge').forEach(button => {
     const row = button.closest('.group');
-    button.disabled = locked || button.classList.contains('group-label') &&
+    button.disabled = locked || button.classList.contains('badge') &&
       (editing && row.dataset.type !== 'ligand' || row.classList.contains('is-hidden'));
   });
   refreshLigandRows();
@@ -2267,9 +2273,12 @@ stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
       !event.altKey && !event.ctrlKey && !event.metaKey && !loadCount && !optimizationPending) {
     const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
     const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
-    const target = editTarget(stage.pickingControls.pick(x, y), x, y);
+    const pick = stage.pickingControls.pick(x, y);
+    const target = editTarget(pick, x, y);
     if (target?.kind === 'atom')
       drawCandidate = { group: target.group, index: target.index, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    else if (editTool === 'bond' && !pick?.component)
+      drawCandidate = { group: null, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
     return;
   }
   objectDragCandidate = null;
@@ -2305,6 +2314,14 @@ window.addEventListener('pointerup', event => {
   if (Math.hypot(dx, dy) < 6) return;
   suppressEditClick = true;
   setTimeout(() => { suppressEditClick = false; }, 0);
+  if (!candidate.group) {
+    const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+    const orientation = stage.viewerControls.rotation.clone().invert()
+      .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+    const direction = new Vector3(dx, -dy, 0).applyQuaternion(orientation).normalize();
+    void placeStandalone(candidate.x - rect.left, rect.bottom - candidate.y, direction.toArray());
+    return;
+  }
   const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
   const targetGroup = groups.find(item => item.component === pick?.component);

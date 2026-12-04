@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { standaloneRing } from '../src/ligand-fragments.js';
 import { relaxAddedGeometry } from '../src/ligand-geometry.js';
 import { addAtomPosition } from '../src/ligand-edit.js';
+import { Matrix4 } from 'three';
 
 const messages = [];
 globalThis.self = { postMessage: message => messages.push(message) };
@@ -22,6 +23,13 @@ test('adding an atom relaxes its neighboring geometry in the worker', () => {
   assert.equal(result.positions.length, 3);
   assert.ok(Math.abs(distance(result.positions[0], result.positions[1]) - 1.54) < 0.07);
   assert.ok(Math.abs(distance(result.positions[1], result.positions[2]) - 1.54) < 0.07);
+});
+
+test('worker grows ethane from a single carbon', () => {
+  const result = send({ type: 'addLigandAtom', atoms: [{ x: 0, y: 0, z: 0, element: 'C' }],
+    bonds: [], anchor: 0, element: 'C', order: 1, preferred: [1, 0, 0] });
+  assert.equal(result.positions.length, 2);
+  assert.ok(Math.abs(distance(...result.positions) - 1.54) < 0.03);
 });
 
 test('closing a ring returns relaxed coordinates for the entire local ring', () => {
@@ -44,4 +52,43 @@ test('worker closes a one-carbon bridge across cyclohexane', () => {
     bonds: [...ring.bonds, [0, 6, 1]], start: 6, end: 3, order: 1 });
   assert.equal(result.positions.length, 7);
   assert.ok(Math.abs(distance(result.positions[6], result.positions[3]) - 1.54) < 0.1);
+});
+
+test('a lone cyclohexane has no interface contacts or clashes', () => {
+  const ring = standaloneRing('cyclohexyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  send({ type: 'add', group: { id: 501, type: 'ligand', atoms: ring.atoms.map((atom, i) =>
+    ({ ...atom, residue: 'CYC1', atomName: `C${i + 1}`, resName: 'CYC' })) } });
+  const result = send({ type: 'score', fast: true,
+    transforms: [{ id: 501, matrix: new Matrix4().toArray() }] });
+  assert.deepEqual(result.pairs, []);
+});
+
+test('worker places a dragged ethane bond along the requested direction', () => {
+  const result = send({ type: 'placeFragment', kind: 'bond', center: [4, 2, 0],
+    right: [1, 0, 0], up: [0, 1, 0], preferred: [0, 1, 0] });
+  assert.equal(result.result.atoms.length, 2);
+  assert.ok(Math.abs(result.result.atoms[0].x - 4) < 1e-5);
+  assert.ok(result.result.atoms[1].y > result.result.atoms[0].y);
+  const points = result.result.atoms.map(atom => [atom.x, atom.y, atom.z]);
+  assert.ok(Math.abs(distance(...points) - 1.54) < 1e-5);
+});
+
+test('ligand Optimize flattens a distorted phenyl ring', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  ring.atoms[2].z += 0.6;
+  send({ type: 'add', group: { id: 813, type: 'protein', atoms: [
+    { x: 5, y: 0, z: 0, element: 'C', residue: 'A1', atomName: 'CA', resName: 'ALA' }
+  ] } });
+  const results = [send({ type: 'optimizeLigand', id: 812, atoms: ring.atoms, bonds: ring.bonds }),
+    send({ type: 'optimizeLigand', id: 812, atoms: ring.atoms, bonds: ring.bonds,
+      transforms: [{ id: 813, matrix: new Matrix4().toArray() }], targetId: 813 })];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const subtract = (a, b) => a.map((value, i) => value - b[i]);
+  for (const result of results) {
+    const points = result.result.positions;
+    const normal = cross(subtract(points[1], points[0]), subtract(points[2], points[0]));
+    assert.ok(points.every(point => Math.abs(subtract(point, points[0])
+      .reduce((sum, value, i) => sum + value * normal[i], 0) / Math.hypot(...normal)) < 0.01));
+  }
 });

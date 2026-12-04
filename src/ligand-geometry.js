@@ -9,6 +9,60 @@ const volume = (xyz, a, b, c, d) => {
   return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
 };
 
+function aromaticCycles(atoms, bonds) {
+  const graph = atoms.map(() => []), doubleCount = atoms.map(() => 0);
+  for (const [a, b, order = 1] of bonds) {
+    if (!graph[a] || !graph[b] || a === b) continue;
+    graph[a].push([b, order]); graph[b].push([a, order]);
+    if (order >= 2) { doubleCount[a]++; doubleCount[b]++; }
+  }
+  const found = new Map();
+  for (let start = 0; start < atoms.length; start++) {
+    const walk = (path, doubleBonds) => {
+      const last = path.at(-1);
+      for (const [next, order] of graph[last]) {
+        if (next === start && path.length >= 5 && path.length <= 6) {
+          const count = doubleBonds + (order >= 2);
+          if (count < 2 || path.some(i => atoms[i].element === 'C' && !doubleCount[i])) continue;
+          const key = [...path].sort((a, b) => a - b).join(':');
+          if (!found.has(key)) found.set(key, path);
+        } else if (next > start && path.length < 6 && !path.includes(next))
+          walk([...path, next], doubleBonds + (order >= 2));
+      }
+    };
+    walk([start], 0);
+  }
+  return [...found.values()];
+}
+
+export function planarizeAromaticRings(atoms, bonds) {
+  const cycles = aromaticCycles(atoms, bonds);
+  if (!cycles.length) return atoms;
+  const result = atoms.map(atom => ({ ...atom }));
+  for (let pass = 0; pass < 4; pass++) for (const cycle of cycles) {
+    const center = [0, 0, 0], normal = [0, 0, 0];
+    for (const i of cycle) {
+      center[0] += result[i].x; center[1] += result[i].y; center[2] += result[i].z;
+    }
+    for (let axis = 0; axis < 3; axis++) center[axis] /= cycle.length;
+    for (let k = 0; k < cycle.length; k++) {
+      const a = result[cycle[k]], b = result[cycle[(k + 1) % cycle.length]];
+      normal[0] += (a.y - b.y) * (a.z + b.z);
+      normal[1] += (a.z - b.z) * (a.x + b.x);
+      normal[2] += (a.x - b.x) * (a.y + b.y);
+    }
+    const length = Math.hypot(...normal);
+    if (length < 1e-8) continue;
+    for (const i of cycle) {
+      const atom = result[i];
+      const depth = ((atom.x - center[0]) * normal[0] +
+        (atom.y - center[1]) * normal[1] + (atom.z - center[2]) * normal[2]) / length ** 2;
+      atom.x -= depth * normal[0]; atom.y -= depth * normal[1]; atom.z -= depth * normal[2];
+    }
+  }
+  return result;
+}
+
 export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], ring = null) {
   if (!atoms?.length || fixedCount >= atoms.length &&
       !Number.isInteger(ring?.editedAtom) && !ring?.editedAtoms?.length) return atoms;
@@ -17,6 +71,10 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   const coords = original.slice();
   const neighbors = Array.from({ length: count }, () => []);
   const terms = [], bondTerms = [], excluded = new Set();
+  const aromaticRings = aromaticCycles(atoms, bonds);
+  const aromaticEdges = new Set();
+  for (const cycle of aromaticRings) for (let i = 0; i < cycle.length; i++)
+    aromaticEdges.add(pairKey(cycle[i], cycle[(i + 1) % cycle.length]));
   const ringAtoms = ring?.size ? new Set(ring.fused ?
     [ring.a, ring.b, ...Array.from({ length: count - fixedCount }, (_, i) => fixedCount + i)] :
     Array.from({ length: ring.size }, (_, i) => ring.start + i)) : null;
@@ -26,9 +84,12 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   const torsions = ringPath.flatMap((_, i) => {
     const indices = Array.from({ length: 4 }, (_, offset) => ringPath[(i + offset) % 5]);
     const target = volume(original, ...indices);
-    return Math.abs(target) > 0.2 ? [{ indices, target }] : [];
+    return Math.abs(target) > 0.2 ? [{ indices, target, strength: 0.25 }] : [];
   });
-  const bondLength = (a, b, order) => ring?.aromatic && ringAtoms?.has(a) && ringAtoms.has(b) ? 1.4 :
+  for (const cycle of aromaticRings) for (let i = 0; i < cycle.length; i++)
+    torsions.push({ indices: Array.from({ length: 4 }, (_, offset) => cycle[(i + offset) % cycle.length]),
+      target: 0, strength: 8 });
+  const bondLength = (a, b, order) => aromaticEdges.has(pairKey(a, b)) ? 1.4 :
     (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
     (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
   for (const [a, b, order = 1] of bonds) {
@@ -110,9 +171,9 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       }
     };
     for (const [a, b, target, strength, oneSided] of terms) addPair(a, b, target, strength, oneSided);
-    for (const { indices: [a, b, c, d], target } of torsions) {
+    for (const { indices: [a, b, c, d], target, strength } of torsions) {
       const delta = volume(xyz, a, b, c, d) - target;
-      energy += 0.25 * delta * delta;
+      energy += strength * delta * delta;
       if (!gradient) continue;
       const ax = xyz[3 * b] - xyz[3 * a], ay = xyz[3 * b + 1] - xyz[3 * a + 1], az = xyz[3 * b + 2] - xyz[3 * a + 2];
       const bx = xyz[3 * c] - xyz[3 * a], by = xyz[3 * c + 1] - xyz[3 * a + 1], bz = xyz[3 * c + 2] - xyz[3 * a + 2];
@@ -123,7 +184,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
         [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
       ];
       for (let axis = 0; axis < 3; axis++) {
-        const scale = 0.5 * delta;
+        const scale = 2 * strength * delta;
         if (mobile[b]) gradient[3 * b + axis] += scale * vectors[0][axis];
         if (mobile[c]) gradient[3 * c + axis] += scale * vectors[1][axis];
         if (mobile[d]) gradient[3 * d + axis] += scale * vectors[2][axis];
@@ -176,8 +237,8 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     gradient.fill(0);
     evaluate(coords, gradient);
   }
-  return atoms.map((atom, i) => !mobile[i] ? atom :
-    { ...atom, x: coords[3 * i], y: coords[3 * i + 1], z: coords[3 * i + 2] });
+  return planarizeAromaticRings(atoms.map((atom, i) => !mobile[i] ? atom :
+    { ...atom, x: coords[3 * i], y: coords[3 * i + 1], z: coords[3 * i + 2] }), bonds);
 }
 
 export function relaxLigandGeometry(atoms, bonds) {

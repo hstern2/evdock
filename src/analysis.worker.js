@@ -3,7 +3,7 @@ import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, ringTemplates, standaloneFragment } from './ligand-fragments.js';
-import { relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
+import { planarizeAromaticRings, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -374,6 +374,7 @@ self.onmessage = event => {
     }
   }
   if (message.type === 'optimizeLigand') {
+    const planarAtoms = planarizeAromaticRings(message.atoms, message.bonds);
     const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
     for (const atom of message.atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
       bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
@@ -387,10 +388,20 @@ self.onmessage = event => {
           atom.z >= bounds[2][0] && atom.z <= bounds[2][1])
         .map(atom => ({ ...atom, groupId: item.id, groupType: group.type })) : [];
     });
-    const result = environment.length ? refineLigand(message.atoms, message.bonds, environment, message.targetId,
+    let result = environment.length ? refineLigand(planarAtoms, message.bonds, environment, message.targetId,
       message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type) :
-      { positions: relaxLigandGeometry(message.atoms, message.bonds)
+      { positions: relaxLigandGeometry(planarAtoms, message.bonds)
         .map(atom => [atom.x, atom.y, atom.z]) };
+    if (!result && planarAtoms.some((atom, i) =>
+      Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
+        atom.z - message.atoms[i].z) > 1e-4))
+      result = { positions: planarAtoms.map(atom => [atom.x, atom.y, atom.z]) };
+    if (result?.positions) {
+      const positioned = planarAtoms.map((atom, i) => ({ ...atom,
+        x: result.positions[i][0], y: result.positions[i][1], z: result.positions[i][2] }));
+      result.positions = planarizeAromaticRings(positioned, message.bonds)
+        .map(atom => [atom.x, atom.y, atom.z]);
+    }
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
@@ -435,7 +446,8 @@ self.onmessage = event => {
   }
   if (message.type === 'placeFragment') {
     const environment = editEnvironment(message, [{ x: message.center[0], y: message.center[1], z: message.center[2] }]);
-    const result = standaloneFragment(message.kind, message.center, message.right, message.up, environment);
+    const result = standaloneFragment(message.kind, message.center, message.right, message.up,
+      environment, message.preferred);
     if (result?.bonds.length) {
       const template = ringTemplates[message.kind];
       const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length, start: 0 };

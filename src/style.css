@@ -28,9 +28,12 @@ button:disabled:hover { background: white; }
 .group-rename { flex: 1; min-width: 0; height: 24px; padding: 2px 4px; border: 1px solid #7ba7c0; border-radius: 3px; font: inherit; }
 .group-icon { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
 .group-icon svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.group-rename-button:hover, .group-rename-button:focus-visible, .group-visibility:hover, .group-visibility:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
+.group-visibility:hover, .group-visibility:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
 .group-delete:hover, .group-delete:focus-visible { background: #fde9e6; color: #b74337; outline: none; }
-.badge { width: 16px; height: 16px; flex: none; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
+.badge { width: 16px; height: 16px; flex: none; padding: 0; border: 0; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
+.badge:hover, .badge:focus-visible { background: #315d7e; }
+.badge:disabled { opacity: .45; }
+.badge:disabled:hover { background: #527d9d; }
 .badge.ligand { background: #ae7b41; }
 .group-ligand-info { display: flex; align-items: center; gap: 6px; flex-basis: 100%; padding-left: 23px; font-size: 11px; }
 .group-ligand-info span { flex: 1; min-width: 0; color: #536d7e; }

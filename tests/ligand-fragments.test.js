@@ -59,6 +59,13 @@ test('bond tool places ethane centered at the canvas point', () => {
   assert.deepEqual(standaloneBond(center, right, up), result);
 });
 
+test('dragging the bond tool starts ethane at the pointer and follows the drag', () => {
+  const result = standaloneFragment('bond', [4, 2, 0], [1, 0, 0], [0, 1, 0], [], [0, 1, 0]);
+  assert.deepEqual(result.atoms[0], { x: 4, y: 2, z: 0, element: 'C' });
+  assert.deepEqual(result.atoms[1], { x: 4, y: 3.54, z: 0, element: 'C' });
+  assert.deepEqual(result.bonds, [[0, 1, 1]]);
+});
+
 test('new ring templates close with valid heteroatom valence', () => {
   for (const kind of ['thiophene', 'cyclopentyl', 'piperidine', 'morpholine']) {
     const ring = standaloneRing(kind, [0, 0, 0], [1, 0, 0], [0, 1, 0]);
