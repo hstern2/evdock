@@ -75,11 +75,13 @@ function signedVolume(xyz, center, a, b, c) {
 
 export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {
   if (!atoms.length || !bonds.length || !environment.length) return null;
+  const ligandOnly = targetType === 'ligand' || targetType === 'mixed' &&
+    environment.every(atom => atom.groupType === 'ligand');
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
   const { constraints, internal, stereo } = ligandGeometry(atoms, bonds, origin);
   const grid = environmentGrid(environment);
-  const tether = targetType === 'ligand' ? 0.06 : 0.12;
-  const contactStrength = targetType === 'ligand' ? 0.5 : 0.09;
+  const tether = ligandOnly ? 0.06 : 0.12;
+  const contactStrength = ligandOnly ? 0.5 : 0.09;
   const nearby = [];
   function validGeometry(coords) {
     return constraints.every(item => Math.abs(distance(coords, item.i, item.j) - item.length) <=
@@ -169,8 +171,9 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
   }
   let xyz = origin.slice(), state = evaluate(xyz, true);
   const before = state.clashes, initialEnergy = state.energy;
-  for (let iteration = 0; iteration < (targetType === 'ligand' ? 80 : 16); iteration++) {
-    const force = Math.max(...state.gradient.map(Math.abs));
+  for (let iteration = 0; iteration < (ligandOnly ? 80 : 16); iteration++) {
+    let force = 0;
+    for (const value of state.gradient) force = Math.max(force, Math.abs(value));
     if (force < 1e-3) break;
     let step = Math.min(0.08, 0.16 / force), next = null, candidate;
     for (let attempt = 0; attempt < 10; attempt++, step *= 0.5) {
@@ -183,7 +186,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
     const improvement = state.energy - next.energy;
     xyz = candidate;
     state = evaluate(xyz, true);
-    if (improvement < (targetType === 'ligand' ? 1e-7 : 1e-5)) break;
+    if (improvement < (ligandOnly ? 1e-7 : 1e-5)) break;
   }
   if (state.clashes || !validGeometry(xyz)) {
     function shiftedScore(base, shift, countContacts = false) {
@@ -255,12 +258,12 @@ function interfaceContacts(atoms, environment, targetId, targetType) {
       if (targetId !== null && other.groupId !== targetId || other.element === 'H' || other.element === 'D') continue;
       const dx = atom.x - other.x, dy = atom.y - other.y, dz = atom.z - other.z;
       if (dx * dx + dy * dy + dz * dz <= 5.5 ** 2) {
-        if (targetType === 'ligand') atomPairs++;
-        else residues.add(`${atom.residue || ''}|${other.residue}`);
+        if (targetType === 'ligand' || targetType === 'mixed' && other.groupType === 'ligand') atomPairs++;
+        else residues.add(`${other.groupId}|${atom.residue || ''}|${other.residue}`);
       }
     }
   }
-  return targetType === 'ligand' ? atomPairs : residues.size;
+  return atomPairs + residues.size;
 }
 
 export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {

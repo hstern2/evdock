@@ -4,23 +4,24 @@ Arrange protein chains and ligands, sketch molecules, and inspect interfaces in 
 
 ## Try it
 
-Load `7AMA` to get two protein chains and a ligand. With the Move tool, drag a chain and watch its contacts change. Use the pencil to draw and the eraser to remove atoms or bonds.
+Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its contacts change. Use the atom, ring, and eraser tools to edit ligands.
 
 ## Controls
 
 | Action | How |
 | --- | --- |
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. |
-| Select / move | Click an object or its name to select it; Shift-click to add or remove objects. Drag a selected object to rotate the set; right drag or Shift-drag to translate it. Click empty canvas to clear selection. |
-| Move the view | Drag empty canvas to rotate the view; right drag or Shift-drag to pan. Scroll to zoom. |
-| Erase | Choose the eraser. Hover an atom or bond to preview it in gold; click to erase it. Erasing can split a molecule into separate pieces. |
-| Draw | Choose the pencil. Click empty canvas to start a molecule; click an atom to grow it. Drag between atoms to make a bond, close a ring, or join molecules. |
-| Bond order | With the pencil, click a bond to cycle through single, double, and triple. Ring double bonds rearrange automatically when a valid Kekulé pattern satisfies the requested order. |
-| Add rings | Choose a ring pictogram, then click an atom to attach it, a bond to fuse it, or empty canvas to place it separately. The existing bond and atoms stay fixed during fusion. |
-| Add groups | Choose a group abbreviation: COOH, OMe, Ac, CONH₂, or CF₃. Click an atom to attach it, or empty canvas to place a standalone molecule. |
-| Inspect / refine | Contacts and clashes update as structures move. Turn on distances or use **Optimize** on an interface for local refinement. Protein pairs also show estimated PRODIGY ΔG and buried surface area. |
+| Open a file | Use the upload icon beside Load for a PDB, CIF, mmCIF, or SDF file. Loading returns to Move. |
+| Select / move | Click an object or its name to select it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |
+| Move the view | Drag empty canvas with the same controls. Scroll to zoom. |
+| Change an atom | Choose C, N, O, S, F, Cl, Br, P, or I; click an atom to change it. Click empty canvas to start a molecule with that atom. |
+| Bond tool | Click a bond to cycle through allowed orders, an atom to add a single bond to carbon, or empty canvas to place ethane. |
+| Draw or connect | Drag from an atom into empty space to add the chosen atom or ring. Drag to another atom to bond, close a ring, or join molecules. |
+| Add rings | Choose a ring pictogram; drag from an atom to attach it, click a bond to fuse it, or click empty canvas to place it separately. |
+| Erase | Choose the eraser; click a highlighted atom or bond to remove it. This can split a molecule into separate pieces. |
+| Inspect / refine | Contacts and clashes update as structures move. Ligand counts and **Optimize** appear in the object list. The lower list shows only protein pairs, with **Optimize**, estimated PRODIGY ΔG, and buried surface area. Hover a protein pair in either the list or the 3D contact display to highlight it in both places. |
 
-Added atoms use ideal bond geometry and nearby pocket sterics. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, and Fit view are in the left pane.
+New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. Rename, show/hide, delete, undo/redo, and Fit view are in the left pane.
 
 ## Run on Linux
 

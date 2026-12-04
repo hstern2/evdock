@@ -16,6 +16,13 @@ export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   return !!capacity && used + order <= capacity && order <= (valence[addedElement] || 0);
 }
 
+export function canChangeAtom(atoms, bonds, index, element) {
+  if (!atoms[index] || !valence[element]) return false;
+  const used = bonds.reduce((sum, [a, b, order = 1]) =>
+    sum + (a === index || b === index ? (order === 4 ? 1.5 : order) : 0), 0);
+  return used <= valence[element];
+}
+
 function graphComponents(graph, removedAtom, removedBond) {
   const neighbors = graph.atoms.map(() => []);
   const bonds = graph.bonds.filter(([a, b], i) => a !== removedAtom && b !== removedAtom && i !== removedBond);
@@ -171,6 +178,20 @@ export function canSetBondOrder(atoms, bonds, start, end, order) {
     canGrow(atoms, others, end, order, atoms[start].element);
 }
 
+export function nextAllowedBondOrder(atoms, bonds, edge) {
+  const [start, end, current] = bonds[edge] || [];
+  if (!atoms[start] || !atoms[end]) return null;
+  for (let step = 1; step <= 3; step++) {
+    const order = current >= 1 && current <= 3 ? (current + step - 1) % 3 + 1 : step;
+    if (order === current) continue;
+    const matched = matchRingBondOrder(atoms, bonds, edge, order);
+    if (matched) return { order, bonds: matched, rearranged: true };
+    if (canSetBondOrder(atoms, bonds, start, end, order))
+      return { order, bonds: bonds.map((bond, i) => i === edge ? [start, end, order] : [...bond]), rearranged: false };
+  }
+  return null;
+}
+
 export function closeRingGeometry(atoms, bonds, start, end, order = 1, environment = [], replace = false) {
   if (atoms.length > 128 || !(replace ? canSetBondOrder(atoms, bonds, start, end, order) :
     canCloseRing(atoms, bonds, start, end, order))) return null;
@@ -254,7 +275,8 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
   }
   let state = evaluate(true);
   for (let iteration = 0; iteration < 300; iteration++) {
-    const force = Math.max(...state.gradient.map(Math.abs));
+    let force = 0;
+    for (const value of state.gradient) force = Math.max(force, Math.abs(value));
     if (force < 1e-3) break;
     let step = Math.min(0.04, 0.12 / force), next = null;
     for (let attempt = 0; attempt < 10; attempt++, step *= 0.5) {

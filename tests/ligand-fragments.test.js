@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFragment, fuseRing, standaloneGroup, standaloneRing } from '../src/ligand-fragments.js';
+import { buildFragment, fuseRing, standaloneBond, standaloneFragment, standaloneRing } from '../src/ligand-fragments.js';
 import { matchRingBondOrder } from '../src/ligand-edit.js';
 
 const carbon = { x: 0, y: 0, z: 0, element: 'C' };
@@ -9,7 +9,8 @@ const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 test('common groups attach with the expected atoms and bonds', () => {
   const expected = { cooh: [4, 3], methoxy: [3, 2], acetyl: [4, 3], amide: [4, 3], cf3: [5, 4],
     phenyl: [7, 7], cyclohexyl: [7, 7], pyridine: [7, 7], pyrimidine: [7, 7],
-    imidazole: [6, 6], furan: [6, 6] };
+    imidazole: [6, 6], furan: [6, 6], thiophene: [6, 6], cyclopentyl: [6, 6],
+    piperidine: [7, 7], morpholine: [7, 7] };
   for (const [kind, counts] of Object.entries(expected)) {
     const result = buildFragment([carbon], [], 0, kind, [], [1, 0, 0]);
     assert.deepEqual([result.atoms.length, result.bonds.length], counts, kind);
@@ -39,16 +40,54 @@ test('a ring template can start a molecule on the canvas', () => {
   assert.ok(ring.bonds.every(([a, b]) => Math.abs(length(ring.atoms[a], ring.atoms[b]) - 1.4) < 0.03));
 });
 
-test('functional group buttons place hydrogen-capped molecules on empty canvas', () => {
+test('atom and group tools place standalone structures at the canvas point', () => {
+  const center = [4, 2, 0], right = [1, 0, 0], up = [0, 1, 0];
+  const nitrogen = standaloneFragment('N', center, right, up);
+  assert.deepEqual(nitrogen, { atoms: [{ x: 4, y: 2, z: 0, element: 'N' }], bonds: [] });
+  const cf3 = standaloneFragment('cf3', center, right, up);
+  assert.equal(cf3.atoms.length, 4);
+  assert.equal(cf3.bonds.length, 3);
+  assert.deepEqual([cf3.atoms[0].x, cf3.atoms[0].y, cf3.atoms[0].z], center);
+});
+
+test('bond tool places ethane centered at the canvas point', () => {
+  const center = [4, 2, 0], right = [1, 0, 0], up = [0, 1, 0];
+  const result = standaloneFragment('bond', center, right, up);
+  assert.deepEqual(result.bonds, [[0, 1, 1]]);
+  assert.ok(Math.abs(length(result.atoms[0], result.atoms[1]) - 1.54) < 1e-6);
+  assert.ok(Math.abs((result.atoms[0].x + result.atoms[1].x) / 2 - 4) < 1e-6);
+  assert.deepEqual(standaloneBond(center, right, up), result);
+});
+
+test('new ring templates close with valid heteroatom valence', () => {
+  for (const kind of ['thiophene', 'cyclopentyl', 'piperidine', 'morpholine']) {
+    const ring = standaloneRing(kind, [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+    const valence = { C: 4, N: 3, O: 2, S: 2 };
+    const used = ring.atoms.map(() => 0);
+    for (const [a, b, order] of ring.bonds) {
+      used[a] += order; used[b] += order;
+      assert.ok(length(ring.atoms[a], ring.atoms[b]) > 1.35);
+      assert.ok(length(ring.atoms[a], ring.atoms[b]) < 1.6);
+    }
+    assert.ok(ring.atoms.every((atom, i) => used[i] <= valence[atom.element]), kind);
+  }
+});
+
+test('typed groups expand the hovered atom with valid bonds', () => {
   const expected = { cooh: [3, 2], methoxy: [2, 1], acetyl: [3, 2], amide: [3, 2], cf3: [4, 3] };
   for (const [kind, counts] of Object.entries(expected)) {
-    const result = standaloneGroup(kind, [4, 2, 0], [1, 0, 0]);
+    const result = buildFragment([carbon], [], 0, kind, [], null, true);
     assert.ok(result, kind);
     assert.deepEqual([result.atoms.length, result.bonds.length], counts, kind);
-    assert.ok(length(result.atoms[0], { x: 4, y: 2, z: 0 }) < 1e-6, kind);
+    assert.ok(length(result.atoms[0], carbon) < 1e-6, kind);
     assert.ok(result.bonds.every(([a, b]) => a >= 0 && b >= 0 && a < result.atoms.length &&
       b < result.atoms.length), kind);
   }
+  const attached = buildFragment([carbon, { ...carbon, x: 1.54 }], [[0, 1, 1]], 0, 'cf3', [], null, true);
+  assert.equal(attached.atoms.length, 5);
+  assert.equal(attached.bonds.length, 4);
+  assert.equal(buildFragment([carbon, ...[1, 2, 3, 4].map(i => ({ ...carbon, x: i }))],
+    [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]], 0, 'cf3', [], null, true), null);
 });
 
 test('six membered ring templates have bonded geometry and expected orders', () => {

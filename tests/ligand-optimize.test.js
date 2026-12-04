@@ -83,3 +83,19 @@ test('ligand pair refinement increases atom contacts and then settles', () => {
   assert.ok(Math.abs(distance(first.positions[0], first.positions[1]) - 1.5) < 0.15);
   assert.equal(refineLigand(moved, [[0, 1]], environment, 2, 'ligand'), null);
 });
+
+test('one ligand refinement considers clashes from multiple protein chains', () => {
+  const atoms = [0, 1.5, 3].map(x => ({ x, y: 0, z: 0, element: 'C', residue: 'L' }));
+  const bonds = [[0, 1], [1, 2]];
+  const environment = [
+    { x: 0, y: 0, z: 1.5, element: 'C', residue: 'A', groupId: 1, groupType: 'protein' },
+    { x: 3, y: 0, z: 1.5, element: 'C', residue: 'B', groupId: 2, groupType: 'protein' }
+  ];
+  const first = refineLigand(atoms, bonds, environment, null, 'mixed');
+  assert.ok(first);
+  assert.equal(first.before, 4);
+  assert.equal(first.after, 0);
+  const settled = atoms.map((atom, i) => ({ ...atom, x: first.positions[i][0],
+    y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.equal(refineLigand(settled, bonds, environment, null, 'mixed'), null);
+});

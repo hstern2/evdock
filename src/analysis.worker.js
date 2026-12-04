@@ -2,7 +2,8 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
-import { buildFragment, fuseRing, standaloneGroup, standaloneRing } from './ligand-fragments.js';
+import { buildFragment, fuseRing, ringTemplates, standaloneFragment } from './ligand-fragments.js';
+import { relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -373,25 +374,55 @@ self.onmessage = event => {
     }
   }
   if (message.type === 'optimizeLigand') {
+    const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
+    for (const atom of message.atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
+      bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
+      bounds[axis][1] = Math.max(bounds[axis][1], value + 26);
+    }
     const environment = message.transforms.flatMap(item => {
       const group = groups.get(item.id);
-      return group && item.id !== message.id ? worldPoints(group, item.matrix).map(atom => ({ ...atom, groupId: item.id })) : [];
+      return group && item.id !== message.id ? worldPoints(group, item.matrix)
+        .filter(atom => atom.x >= bounds[0][0] && atom.x <= bounds[0][1] &&
+          atom.y >= bounds[1][0] && atom.y <= bounds[1][1] &&
+          atom.z >= bounds[2][0] && atom.z <= bounds[2][1])
+        .map(atom => ({ ...atom, groupId: item.id, groupType: group.type })) : [];
     });
-    const result = refineLigand(message.atoms, message.bonds, environment, message.targetId,
-      groups.get(message.targetId)?.type);
+    const result = environment.length ? refineLigand(message.atoms, message.bonds, environment, message.targetId,
+      message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type) :
+      { positions: relaxLigandGeometry(message.atoms, message.bonds)
+        .map(atom => [atom.x, atom.y, atom.z]) };
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
     const environment = editEnvironment(message, [message.atoms[message.anchor]]);
     const position = addAtomPosition(message.atoms, message.bonds, message.anchor, message.element,
       environment, message.order, message.preferred);
-    self.postMessage({ type: 'addLigandAtom', revision: message.revision, id: message.id, position });
+    const positions = position && relaxAddedGeometry(
+      [...message.atoms, { x: position[0], y: position[1], z: position[2], element: message.element }],
+      [...message.bonds, [message.anchor, message.atoms.length, message.order]],
+      message.atoms.length, environment, { editedAtom: message.anchor })
+      .map(atom => [atom.x, atom.y, atom.z]);
+    self.postMessage({ type: 'addLigandAtom', revision: message.revision, id: message.id, positions });
+  }
+  if (message.type === 'changeAtomGeometry') {
+    const environment = editEnvironment(message, [message.atoms[message.index]]);
+    const atoms = message.bonds.length ? relaxAddedGeometry(message.atoms, message.bonds,
+      message.atoms.length, environment, { editedAtom: message.index }) : message.atoms;
+    self.postMessage({ type: message.type, revision: message.revision, id: message.id,
+      positions: atoms.map(atom => [atom.x, atom.y, atom.z]) });
   }
   if (message.type === 'addFragment') {
     const environment = editEnvironment(message, [message.atoms[message.anchor]]);
     const result = message.fuseBond ? fuseRing(message.atoms, message.bonds, ...message.fuseBond,
       message.fragment, environment) : buildFragment(message.atoms, message.bonds, message.anchor,
-      message.fragment, environment, message.preferred);
+      message.fragment, environment, message.preferred, message.replaceRoot);
+    if (result) {
+      const template = ringTemplates[message.fragment];
+      const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length,
+        start: message.atoms.length, fused: !!message.fuseBond,
+        a: message.fuseBond?.[0], b: message.fuseBond?.[1] };
+      result.atoms = relaxAddedGeometry(result.atoms, result.bonds, message.atoms.length, environment, ring);
+    }
     self.postMessage({ type: 'addFragment', revision: message.revision, id: message.id, result });
   }
   if (message.type === 'joinLigands') {
@@ -404,14 +435,28 @@ self.onmessage = event => {
   }
   if (message.type === 'placeFragment') {
     const environment = editEnvironment(message, [{ x: message.center[0], y: message.center[1], z: message.center[2] }]);
-    const result = standaloneRing(message.kind, message.center, message.right, message.up, environment) ||
-      standaloneGroup(message.kind, message.center, message.right, environment);
+    const result = standaloneFragment(message.kind, message.center, message.right, message.up, environment);
+    if (result?.bonds.length) {
+      const template = ringTemplates[message.kind];
+      const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length, start: 0 };
+      result.atoms = relaxAddedGeometry(result.atoms, result.bonds, 0, environment, ring);
+    }
     self.postMessage({ type: message.type, revision: message.revision, result });
   }
   if (message.type === 'closeRing' || message.type === 'editBondOrder') {
     const environment = editEnvironment(message, [message.atoms[message.start], message.atoms[message.end]]);
-    const positions = closeRingGeometry(message.atoms, message.bonds, message.start,
+    let positions = closeRingGeometry(message.atoms, message.bonds, message.start,
       message.end, message.order, environment, message.type === 'editBondOrder');
+    if (positions) {
+      const atoms = message.atoms.map((atom, i) => ({ ...atom,
+        x: positions[i][0], y: positions[i][1], z: positions[i][2] }));
+      const bonds = message.type === 'closeRing' ?
+        [...message.bonds, [message.start, message.end, message.order]] :
+        message.bonds.map(([a, b, order]) => a === message.start && b === message.end ||
+          a === message.end && b === message.start ? [a, b, message.order] : [a, b, order]);
+      positions = relaxAddedGeometry(atoms, bonds, atoms.length, environment,
+        { editedAtoms: [message.start, message.end] }).map(atom => [atom.x, atom.y, atom.z]);
+    }
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, positions });
   }
   if (message.type === 'optimizePpi') {

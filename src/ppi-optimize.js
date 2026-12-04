@@ -34,7 +34,13 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
   if (!fixed.length || !moving.length) return null;
   const center = [0, 0, 0];
   for (const atom of moving) for (let axis = 0; axis < 3; axis++) center[axis] += atom[['x', 'y', 'z'][axis]] / moving.length;
-  const grid = fixedGrid([...fixed.map(atom => ({ ...atom, target: true })), ...obstacles]);
+  const fixedAtoms = [...fixed.map(atom => ({ ...atom, target: true })), ...obstacles];
+  const grid = fixedGrid(fixedAtoms);
+  const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
+  for (const atom of fixedAtoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
+    bounds[axis][0] = Math.min(bounds[axis][0], value - 6.5);
+    bounds[axis][1] = Math.max(bounds[axis][1], value + 6.5);
+  }
   const mobile = [...moving.map(atom => ({ ...atom, target: true })), ...followers];
   const pose = { translation: [0, 0, 0], rotation: [0, 0, 0] };
   let anchorPose = pose;
@@ -48,6 +54,8 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
     const contacts = metrics ? new Set() : null;
     for (const atom of mobile) {
       const [x, y, z] = rotate(atom, center, matrix, translation);
+      if (x < bounds[0][0] || x > bounds[0][1] || y < bounds[1][0] || y > bounds[1][1] ||
+          z < bounds[2][0] || z > bounds[2][1]) continue;
       const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
         for (const other of grid.get(key(cx + dx, cy + dy, cz + dz)) || []) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addAtomPosition, matchRingBondOrder, canCloseRing, canGrow, canSetBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents, removeBondComponents } from '../src/ligand-edit.js';
+import { addAtomPosition, matchRingBondOrder, canChangeAtom, canCloseRing, canGrow, canSetBondOrder, nextAllowedBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents, removeBondComponents } from '../src/ligand-edit.js';
 
 const atom = (x, y, z, element = 'C') => ({ x, y, z, element });
 
@@ -37,6 +37,8 @@ test('valence and SDF bond records stay consistent', () => {
   assert.match(sdf, /  2  1  0  0  0  0            999 V2000/);
   assert.match(sdf, /  1  2  1  0  0  0  0/);
   assert.equal(canGrow([atom(0, 0, 0), atoms[1]], [[0, 1, 4]], 0), true);
+  assert.equal(canChangeAtom(atoms, [[0, 1, 1]], 0, 'CL'), true);
+  assert.equal(canChangeAtom([atoms[0], atoms[1], atom(0, 1.5, 0)], [[0, 1, 1], [0, 2, 1]], 0, 'CL'), false);
   assert.match(ligandSdf([{ ...atoms[0], formalCharge: -1 }, atoms[1]], [[0, 1, 1]]), /M  CHG  1   1  -1/);
 });
 
@@ -60,6 +62,17 @@ test('bond click can increase order while keeping valid valence and geometry', (
   assert.ok(positions);
   assert.ok(Math.abs(Math.hypot(...positions[0].map((v, i) => v - positions[1][i])) - 1.42) < 0.15);
   assert.equal(canSetBondOrder([atom(0, 0, 0, 'O'), atoms[1]], bonds, 0, 1, 3), false);
+});
+
+test('bond click skips forbidden orders and wraps to the first valid order', () => {
+  const atoms = [atom(0, 0, 0), atom(1.2, 0, 0, 'O'), atom(-1.5, 0, 0)];
+  const bonds = [[0, 1, 2], [0, 2, 1]];
+  const single = nextAllowedBondOrder(atoms, bonds, 0);
+  assert.equal(single.order, 1);
+  assert.deepEqual(single.bonds.map(bond => bond[2]), [1, 1]);
+  assert.equal(nextAllowedBondOrder(atoms, single.bonds, 0).order, 2);
+  assert.equal(nextAllowedBondOrder(atoms, [[0, 1, 1], [0, 2, 1]], 0).order, 2);
+  assert.equal(nextAllowedBondOrder(atoms, bonds, 5), null);
 });
 
 test('erasing an atom keeps connected pieces and remaps their bonds', () => {

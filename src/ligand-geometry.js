@@ -1,0 +1,194 @@
+const covalent = { H: 0.31, D: 0.31, C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
+const vdw = { H: 1.2, D: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
+const radians = Math.PI / 180;
+const pairKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
+const volume = (xyz, a, b, c, d) => {
+  const ax = xyz[3 * b] - xyz[3 * a], ay = xyz[3 * b + 1] - xyz[3 * a + 1], az = xyz[3 * b + 2] - xyz[3 * a + 2];
+  const bx = xyz[3 * c] - xyz[3 * a], by = xyz[3 * c + 1] - xyz[3 * a + 1], bz = xyz[3 * c + 2] - xyz[3 * a + 2];
+  const cx = xyz[3 * d] - xyz[3 * a], cy = xyz[3 * d + 1] - xyz[3 * a + 1], cz = xyz[3 * d + 2] - xyz[3 * a + 2];
+  return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+};
+
+export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], ring = null) {
+  if (!atoms?.length || fixedCount >= atoms.length &&
+      !Number.isInteger(ring?.editedAtom) && !ring?.editedAtoms?.length) return atoms;
+  const count = atoms.length;
+  const original = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
+  const coords = original.slice();
+  const neighbors = Array.from({ length: count }, () => []);
+  const terms = [], bondTerms = [], excluded = new Set();
+  const ringAtoms = ring?.size ? new Set(ring.fused ?
+    [ring.a, ring.b, ...Array.from({ length: count - fixedCount }, (_, i) => fixedCount + i)] :
+    Array.from({ length: ring.size }, (_, i) => ring.start + i)) : null;
+  const ringPath = ring?.size === 5 && !ring.aromatic ? ring.fused ?
+    [ring.a, ring.b, ...Array.from({ length: count - fixedCount }, (_, i) => fixedCount + i)] :
+    Array.from({ length: 5 }, (_, i) => ring.start + i) : [];
+  const torsions = ringPath.flatMap((_, i) => {
+    const indices = Array.from({ length: 4 }, (_, offset) => ringPath[(i + offset) % 5]);
+    const target = volume(original, ...indices);
+    return Math.abs(target) > 0.2 ? [{ indices, target }] : [];
+  });
+  const bondLength = (a, b, order) => ring?.aromatic && ringAtoms?.has(a) && ringAtoms.has(b) ? 1.4 :
+    (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
+    (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
+  for (const [a, b, order = 1] of bonds) {
+    if (!atoms[a] || !atoms[b] || a === b) continue;
+    const ideal = bondLength(a, b, order);
+    neighbors[a].push([b, ideal, order]);
+    neighbors[b].push([a, ideal, order]);
+    excluded.add(pairKey(a, b));
+    bondTerms.push([a, b, ideal, 150, false]);
+  }
+  const mobile = atoms.map((_, i) => i >= fixedCount);
+  if (ring?.fused || Number.isInteger(ring?.editedAtom) || ring?.editedAtoms?.length) {
+    const queue = ring?.fused ? [[ring.a, 0], [ring.b, 0]] :
+      (ring.editedAtoms || [ring.editedAtom]).map(index => [index, 0]);
+    const visited = new Set();
+    for (const [index, depth] of queue) {
+      if (index < 0 || index >= fixedCount || visited.has(index)) continue;
+      visited.add(index);
+      mobile[index] = true;
+      if (depth < 2) for (const [neighbor] of neighbors[index]) queue.push([neighbor, depth + 1]);
+    }
+  }
+  const moving = mobile.flatMap((yes, i) => yes ? [i] : []);
+  for (const term of bondTerms) if (mobile[term[0]] || mobile[term[1]]) terms.push(term);
+  for (let center = 0; center < count; center++) {
+    const attached = neighbors[center];
+    for (let i = 0; i < attached.length; i++) for (let j = i + 1; j < attached.length; j++) {
+      const [a, first, firstOrder] = attached[i], [b, second, secondOrder] = attached[j];
+      excluded.add(pairKey(a, b));
+      if (!mobile[a] && !mobile[b] && !mobile[center]) continue;
+      const element = atoms[center].element;
+      const inRing = ringAtoms?.has(center) && ringAtoms.has(a) && ringAtoms.has(b);
+      const angle = inRing && ring.aromatic ? 180 - 360 / ring.size :
+        firstOrder >= 2 || secondOrder >= 2 ? 120 :
+          element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5;
+      const target = Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));
+      terms.push([a, b, target, 14, false]);
+      // A perfectly straight seed has zero transverse gradient for a bent angle.
+      if (angle < 160 && (mobile[b] || mobile[a])) {
+        const ax = coords[3 * a] - coords[3 * center], ay = coords[3 * a + 1] - coords[3 * center + 1];
+        const az = coords[3 * a + 2] - coords[3 * center + 2];
+        const bx = coords[3 * b] - coords[3 * center], by = coords[3 * b + 1] - coords[3 * center + 1];
+        const bz = coords[3 * b + 2] - coords[3 * center + 2];
+        const cross = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+        if (cross < 1e-4 && ax * bx + ay * by + az * bz < 0) {
+          const index = mobile[b] ? b : a;
+          const [px, py, pz] = Math.hypot(ax, ay) > 1e-4 ? [-ay, ax, 0] : [0, -az, ay];
+          const norm = Math.hypot(px, py, pz) || 1;
+          coords[3 * index] += 0.15 * px / norm;
+          coords[3 * index + 1] += 0.15 * py / norm;
+          coords[3 * index + 2] += 0.15 * pz / norm;
+        }
+      }
+    }
+  }
+  for (const b of moving) for (let a = 0; a < count; a++) {
+    if (a === b || mobile[a] && a > b) continue;
+    if (excluded.has(pairKey(a, b))) continue;
+    if (Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) > 8) continue;
+    terms.push([a, b, (vdw[atoms[a].element] || 1.7) + (vdw[atoms[b].element] || 1.7) - 0.7, 5, true]);
+  }
+  const pocket = environment.filter(atom => moving.some(index =>
+    Math.hypot(atom.x - atoms[index].x, atom.y - atoms[index].y, atom.z - atoms[index].z) < 7));
+  function evaluate(xyz, gradient = null) {
+    let energy = 0;
+    const addPair = (a, b, target, strength, oneSided = false) => {
+      const ai = 3 * a, bi = 3 * b;
+      const dx = xyz[ai] - xyz[bi], dy = xyz[ai + 1] - xyz[bi + 1], dz = xyz[ai + 2] - xyz[bi + 2];
+      const length = Math.max(1e-6, Math.hypot(dx, dy, dz)), delta = length - target;
+      if (oneSided && delta >= 0) return;
+      energy += strength * delta * delta;
+      if (!gradient) return;
+      const scale = 2 * strength * delta / length;
+      if (mobile[a]) {
+        gradient[ai] += scale * dx; gradient[ai + 1] += scale * dy; gradient[ai + 2] += scale * dz;
+      }
+      if (mobile[b]) {
+        gradient[bi] -= scale * dx; gradient[bi + 1] -= scale * dy; gradient[bi + 2] -= scale * dz;
+      }
+    };
+    for (const [a, b, target, strength, oneSided] of terms) addPair(a, b, target, strength, oneSided);
+    for (const { indices: [a, b, c, d], target } of torsions) {
+      const delta = volume(xyz, a, b, c, d) - target;
+      energy += 0.25 * delta * delta;
+      if (!gradient) continue;
+      const ax = xyz[3 * b] - xyz[3 * a], ay = xyz[3 * b + 1] - xyz[3 * a + 1], az = xyz[3 * b + 2] - xyz[3 * a + 2];
+      const bx = xyz[3 * c] - xyz[3 * a], by = xyz[3 * c + 1] - xyz[3 * a + 1], bz = xyz[3 * c + 2] - xyz[3 * a + 2];
+      const cx = xyz[3 * d] - xyz[3 * a], cy = xyz[3 * d + 1] - xyz[3 * a + 1], cz = xyz[3 * d + 2] - xyz[3 * a + 2];
+      const vectors = [
+        [by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx],
+        [cy * az - cz * ay, cz * ax - cx * az, cx * ay - cy * ax],
+        [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
+      ];
+      for (let axis = 0; axis < 3; axis++) {
+        const scale = 0.5 * delta;
+        if (mobile[b]) gradient[3 * b + axis] += scale * vectors[0][axis];
+        if (mobile[c]) gradient[3 * c + axis] += scale * vectors[1][axis];
+        if (mobile[d]) gradient[3 * d + axis] += scale * vectors[2][axis];
+        if (mobile[a]) gradient[3 * a + axis] -= scale * (vectors[0][axis] + vectors[1][axis] + vectors[2][axis]);
+      }
+    }
+    for (const a of moving) {
+      const offset = 3 * a;
+      for (const other of pocket) {
+        const dx = xyz[offset] - other.x, dy = xyz[offset + 1] - other.y, dz = xyz[offset + 2] - other.z;
+        const length = Math.max(1e-6, Math.hypot(dx, dy, dz));
+        const delta = length - (vdw[atoms[a].element] || 1.7) - (vdw[other.element] || 1.7) + 0.6;
+        if (delta >= 0) continue;
+        energy += 8 * delta * delta;
+        if (gradient) {
+          const scale = 16 * delta / length;
+          gradient[offset] += scale * dx; gradient[offset + 1] += scale * dy; gradient[offset + 2] += scale * dz;
+        }
+      }
+      for (let axis = 0; axis < 3; axis++) {
+        const delta = xyz[offset + axis] - original[offset + axis];
+        const tether = a < fixedCount ? 4 : 0.08;
+        energy += tether * delta * delta;
+        if (gradient) gradient[offset + axis] += 2 * tether * delta;
+      }
+    }
+    return energy;
+  }
+  const gradient = new Float64Array(coords.length);
+  let energy = evaluate(coords, gradient);
+  for (let iteration = 0; iteration < 180; iteration++) {
+    let force = 0;
+    for (const atom of moving) for (let axis = 0; axis < 3; axis++)
+      force = Math.max(force, Math.abs(gradient[3 * atom + axis]));
+    if (force < 1e-3) break;
+    let step = Math.min(0.08, 0.16 / force), accepted = false;
+    for (let attempt = 0; attempt < 9; attempt++, step *= 0.5) {
+      const trial = coords.slice();
+      for (const atom of moving) for (let axis = 0; axis < 3; axis++)
+        trial[3 * atom + axis] -= step * gradient[3 * atom + axis];
+      const next = evaluate(trial);
+      if (next < energy - 1e-8) {
+        coords.set(trial);
+        energy = next;
+        accepted = true;
+        break;
+      }
+    }
+    if (!accepted) break;
+    gradient.fill(0);
+    evaluate(coords, gradient);
+  }
+  return atoms.map((atom, i) => !mobile[i] ? atom :
+    { ...atom, x: coords[3 * i], y: coords[3 * i + 1], z: coords[3 * i + 2] });
+}
+
+export function relaxLigandGeometry(atoms, bonds) {
+  if (!bonds.length) return atoms;
+  let current = atoms;
+  for (let pass = 0; pass < 3; pass++) {
+    const next = relaxAddedGeometry(current, bonds, 0);
+    const moved = next.some((atom, i) =>
+      Math.hypot(atom.x - current[i].x, atom.y - current[i].y, atom.z - current[i].z) > 1e-3);
+    current = next;
+    if (!moved) break;
+  }
+  return current;
+}
