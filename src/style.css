@@ -8,19 +8,15 @@ button { border: 1px solid #b9cbd8; color: #25445c; background: white; border-ra
 button:hover { background: #eaf4fa; }
 button:disabled { opacity: .4; cursor: default; }
 button:disabled:hover { background: white; }
-.load-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.load-row #fetch-input { width: 100%; height: 32px; padding: 4px 8px; border: 1px solid #b9cbd8; border-radius: 5px; font: inherit; }
-.load-row #fetch-input::placeholder { font-size: 11px; }
-.load-row #fetch { display: grid; place-items: center; flex: 1; height: 32px; padding: 0 10px; }
-.load-row #upload { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 5px; }
-.load-row #upload svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#fetch-input { width: 100%; height: 32px; padding: 4px 8px; border: 1px solid #b9cbd8; border-radius: 5px; font: inherit; }
+#fetch-input::placeholder { font-size: 11px; }
 #status { color: #a54333; font-size: 11px; }
 #status:not(:empty) { margin-top: 8px; }
 #groups { margin-top: 10px; }
 .group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; padding: 5px 6px; margin: 3px -6px; border-radius: 5px; }
 .group.hovered { background: #e5f6fa; box-shadow: inset 3px 0 #43b5cc; }
-.group.selected { background: #fff0d4; box-shadow: inset 3px 0 #d79a2b; }
-.group.selected.hovered { background: #ffe5b3; }
+.group.selected { background: #f2ece4; box-shadow: inset 3px 0 #b38a5c; }
+.group.selected.hovered { background: #e9dfd1; }
 .group.is-hidden .group-label, .group.is-hidden .badge { opacity: .45; }
 .group-label { flex: 1; min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; border: 0; background: none; }
 .group-label:hover { background: none; color: #11649c; }
@@ -42,8 +38,8 @@ button:disabled:hover { background: white; }
 .toolbar svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #move-mode svg { width: 22px; height: 22px; stroke-width: 1.5; }
 .toolbar .separator { width: 1px; height: 23px; margin: 0 2px; background: #d8e1e8; }
-.toolbar button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
-.edit-toolbar button.active { background: #ffe8c3; border-color: #dd922b; color: #743f09; }
+.toolbar button.active { background: #f2ece4; border-color: #b38a5c; color: #71573a; }
+.edit-toolbar button.active { background: #f2ece4; border-color: #b38a5c; color: #71573a; }
 .edit-toolbar { padding-top: 8px; padding-bottom: 8px; }
 .element-tools { display: flex; flex-wrap: wrap; gap: 5px; }
 .element-tools button { min-width: 27px; padding: 5px; font-weight: 600; }

@@ -263,29 +263,25 @@ function affinity(contacts, a, b, buriedA, buriedB) {
 }
 function pairScore(a, b, gridA, gridB, groupA, groupB, fast = false) {
   const proteinPair = groupA.type === 'protein' && groupB.type === 'protein';
-  const ligandPair = groupA.type === 'ligand' && groupB.type === 'ligand';
   const needsArea = proteinPair && !fast;
   const contacts = new Map(), clashSites = new Map(), nearA = needsArea ? new Set() : null, nearB = needsArea ? new Set() : null;
   const nearby = [];
-  let clashes = 0, atomContacts = 0;
   for (let i = 0; i < a.length; i++) {
     const p = a[i];
     for (const j of neighbors(gridB, p, needsArea ? 2 : 1, nearby)) {
       const q = b[j], d2 = distance2(p, q);
       if (needsArea && d2 < 100) { nearA.add(i); nearB.add(j); }
-      if (d2 <= 5.5 ** 2) {
-        if (ligandPair) atomContacts++;
-        const label = p.residue + '|' + q.residue;
-        const kind = contactKind(p, q, d2), old = contacts.get(label);
-        if (!old || (contactRank[kind] || 0) > (contactRank[old.kind] || 0) ||
-            kind === old.kind && d2 < old.d2)
-          contacts.set(label, { a: [p.x, p.y, p.z], b: [q.x, q.y, q.z],
-            aResidue: p.residue, bResidue: q.residue, aResName: p.resName, bResName: q.resName,
-            d2, kind });
-      }
+      if (d2 > 5.5 ** 2) continue;
+      const aKey = groupA.type === 'ligand' ? `${p.residue}:${i}` : p.residue;
+      const bKey = groupB.type === 'ligand' ? `${q.residue}:${j}` : q.residue;
+      const label = `${aKey}|${bKey}`;
+      const kind = contactKind(p, q, d2), old = contacts.get(label);
+      if (!old || (contactRank[kind] || 0) > (contactRank[old.kind] || 0) ||
+          kind === old.kind && d2 < old.d2)
+        contacts.set(label, { a: [p.x, p.y, p.z], b: [q.x, q.y, q.z],
+          aKey, bKey, aResidue: p.residue, bResidue: q.residue,
+          aResName: p.resName, bResName: q.resName, d2, kind });
       if (d2 < (p.r + q.r - 0.6) ** 2 && !metalContact(p, q, d2)) {
-        clashes++;
-        const label = p.residue + '|' + q.residue;
         const overlap = p.r + q.r - Math.sqrt(d2);
         if (!clashSites.has(label) || overlap > clashSites.get(label).overlap)
           clashSites.set(label, { a: [p.x, p.y, p.z], b: [q.x, q.y, q.z],
@@ -294,14 +290,15 @@ function pairScore(a, b, gridA, gridB, groupA, groupB, fast = false) {
     }
   }
   const aromatic = aromaticFeatures(groupA, groupB, a, b, contacts);
+  const lines = [...contacts.values()].filter(line => line.kind && line.kind !== 'clash').concat(aromatic);
   const sites = [...clashSites.values()].sort((a, b) => b.overlap - a.overlap).slice(0, 64);
-  if (!proteinPair || fast) return { contacts: ligandPair ? atomContacts : contacts.size, clashes, bsa: null, affinity: null,
-    clashSites: sites, lines: [...contacts.values()].filter(line => line.kind && line.kind !== 'clash').concat(aromatic) };
+  if (!proteinPair || fast) return { contacts: lines.length, clashes: clashSites.size, bsa: null, affinity: null,
+    clashSites: sites, lines };
   const lossA = buried(a, b, gridA, gridB, nearA), lossB = buried(b, a, gridB, gridA, nearB);
   const bsa = (lossA.loss + lossB.loss) / 2;
-  return { contacts: contacts.size, clashes, bsa,
+  return { contacts: lines.length, clashes: clashSites.size, bsa,
     affinity: affinity(contacts, groupA, groupB, lossA.byResidue, lossB.byResidue),
-    clashSites: sites, lines: [...contacts.values()].filter(line => line.kind && line.kind !== 'clash').concat(aromatic) };
+    clashSites: sites, lines };
 }
 function bounds(points) {
   const box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
@@ -463,6 +460,10 @@ self.onmessage = event => {
   }
   if (message.type === 'closeRing' || message.type === 'editBondOrder') {
     const environment = editEnvironment(message, [message.atoms[message.start], message.atoms[message.end]]);
+    const startNeighbors = new Set(message.bonds.flatMap(([a, b]) =>
+      a === message.start ? [b] : b === message.start ? [a] : []));
+    const triangle = message.type === 'closeRing' && message.bonds.some(([a, b]) =>
+      a === message.end && startNeighbors.has(b) || b === message.end && startNeighbors.has(a));
     let positions = closeRingGeometry(message.atoms, message.bonds, message.start,
       message.end, message.order, environment, message.type === 'editBondOrder');
     if (positions) {
@@ -472,8 +473,11 @@ self.onmessage = event => {
         [...message.bonds, [message.start, message.end, message.order]] :
         message.bonds.map(([a, b, order]) => a === message.start && b === message.end ||
           a === message.end && b === message.start ? [a, b, message.order] : [a, b, order]);
-      positions = relaxAddedGeometry(atoms, bonds, atoms.length, environment,
-        { editedAtoms: [message.start, message.end] }).map(atom => [atom.x, atom.y, atom.z]);
+      let relaxed = atoms;
+      for (let pass = 0; pass < (triangle ? 3 : 1); pass++)
+        relaxed = relaxAddedGeometry(relaxed, bonds, atoms.length, environment,
+          { editedAtoms: [message.start, message.end] });
+      positions = relaxed.map(atom => [atom.x, atom.y, atom.z]);
     }
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, positions });
   }

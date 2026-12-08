@@ -4,6 +4,7 @@ import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, 
 import { ringTemplates } from './ligand-fragments.js';
 import { isGroupHovered, nextSelection } from './group-interaction.js';
 import { pointInPolygon } from './lasso.js';
+import { parsePdb } from './pdb.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
 
@@ -16,10 +17,10 @@ document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
   '<h1>EvDock</h1>',
   '<section>',
-  '<div class="load-row"><input id="fetch-input" aria-label="Enter protein or molecule name, ID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES · Enter to load" placeholder="enter protein or molecule name, ID, or SMILES"><button id="fetch">Load</button><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><input id="upload-input" type="file" accept=".pdb,.cif,.mmcif,.sdf" hidden></div>',
+  '<input id="fetch-input" aria-label="Enter protein or molecule name, ID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES · Enter to load" placeholder="enter protein or molecule name, ID, or SMILES"><input id="upload-input" type="file" accept=".pdb,.cif,.mmcif,.sdf" hidden>',
   '<div id="search-results" hidden></div>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><span class="separator" aria-hidden="true"></span><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button></section>',
   '<section class="edit-toolbar" role="toolbar" aria-label="Edit tools"><div class="element-tools">',
   '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order; click atom to add carbon · Click or drag space to draw ethane" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
   ...atomTools.map(element => `<button data-element="${element}" title="${element} · Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
@@ -219,6 +220,9 @@ stage.viewer.translationGroup.add(stickMesh);
 const stickOwners = [];
 const history = [];
 const colors = ['#4c83ad', '#b57c48', '#5c9571', '#866cac'];
+const selectionColor = '#b38a5c';
+const selectedHoverColor = '#c3a274';
+const hoverColor = '#43b5cc';
 const sulfurColor = '#8f8000';
 const heteroColors = { N: '#3050f8', O: '#ff0d0d', S: sulfurColor, P: '#ff8000', F: '#90e050', CL: '#1ff01f', BR: '#a62929', I: '#940094', SE: '#ffa100' };
 const elementScheme = NGL.ColormakerRegistry.getScheme({ scheme: 'element' });
@@ -227,14 +231,17 @@ const ligandColors = NGL.ColormakerRegistry.addScheme(function () {
   this.atomColor = atom => atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
 });
 const ligandHover = NGL.ColormakerRegistry.addScheme(function () {
-  const carbon = new Color('#43b5cc').getHex();
+  const carbon = new Color(hoverColor).getHex();
   this.atomColor = atom => atom.element === 'C' ? carbon : atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
 });
 const ligandSelected = NGL.ColormakerRegistry.addScheme(function () {
-  const carbon = new Color('#d79a2b').getHex();
+  const carbon = new Color(selectionColor).getHex();
   this.atomColor = atom => atom.element === 'C' ? carbon : atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
 });
-const polymerHetero = new Set(['MSE', 'SEC', 'SEP', 'TPO', 'PTR', 'HYP', 'CSO', 'CME']);
+const ligandSelectedHover = NGL.ColormakerRegistry.addScheme(function () {
+  const carbon = new Color(selectedHoverColor).getHex();
+  this.atomColor = atom => atom.element === 'C' ? carbon : atom.element === 'S' ? sulfurHex : elementScheme.atomColor(atom);
+});
 let historyIndex = 0;
 let sourceCount = 0;
 let moleculeCount = 0;
@@ -276,6 +283,7 @@ let pendingPlacedFragment = null;
 let optimizingKey = null;
 let displayedPairs = [];
 let displayedTransforms = [];
+let displayedMarkCounts = new Map();
 let overlayLines = [];
 let overlayClashes = [];
 const distanceLabels = [];
@@ -310,8 +318,8 @@ function hoverPpi(key, groupsForPair, source) {
   updatePpiHoverStyles();
 }
 function groupColor(group) {
-  if (selected.has(group)) return isHoveredGroup(group) ? '#efb54a' : '#d79a2b';
-  return isHoveredGroup(group) && !editGroup && !drawMode ? '#43b5cc' : group.baseColor;
+  if (selected.has(group)) return isHoveredGroup(group) ? selectedHoverColor : selectionColor;
+  return isHoveredGroup(group) && !editGroup && !drawMode ? hoverColor : group.baseColor;
 }
 function groupLabel(group) {
   if (group.type === 'ligand' || group.renamed) return group.name;
@@ -333,8 +341,9 @@ function stickColor(group, element) {
 }
 function colorGroup(group) {
   if (!group?.representation) return;
-  const ligandScheme = selected.has(group) ? ligandSelected :
-    isHoveredGroup(group) && !editGroup && !drawMode ? ligandHover : ligandColors;
+  const hovered = isHoveredGroup(group) && !editGroup && !drawMode;
+  const ligandScheme = selected.has(group) ?
+    (hovered ? ligandSelectedHover : ligandSelected) : (hovered ? ligandHover : ligandColors);
   group.representation.setColor(group.type === 'ligand' ? ligandScheme : groupColor(group));
   let changed = false;
   for (let i = 0; i < stickOwners.length; i++) {
@@ -468,35 +477,6 @@ new ResizeObserver(() => { stage.handleResize(); positionClashMarkers(); positio
 stage.viewerControls.signals.changed.add(() => { positionClashMarkers(); positionDistanceLabels(); positionEditPreview(); });
 
 function status(message) { $('status').textContent = message; }
-function element(line) {
-  return (line.slice(76, 78).trim() || line.slice(12, 16).trim().replace(/[0-9]/g, '').slice(0, 1)).toUpperCase();
-}
-function parsePdb(text, sourceName) {
-  const buckets = new Map();
-  let model = 0;
-  for (const line of text.split(/\r?\n/)) {
-    if (line.startsWith('MODEL ')) { if (++model > 1) break; }
-    if (!line.startsWith('ATOM  ') && !line.startsWith('HETATM')) continue;
-    if (line[16] !== ' ' && line[16] !== 'A') continue;
-    const x = Number(line.slice(30, 38)), y = Number(line.slice(38, 46)), z = Number(line.slice(46, 54));
-    if (![x, y, z].every(Number.isFinite)) continue;
-    const chain = line[21].trim() || '_';
-    const residue = line.slice(17, 20).trim();
-    if (residue === 'HOH' || residue === 'WAT' || residue === 'DOD') continue;
-    const ligand = line.startsWith('HETATM') && !polymerHetero.has(residue);
-    const key = ligand ? 'L:' + chain + ':' + line.slice(22, 27) + ':' + residue : 'P:' + chain;
-    if (!buckets.has(key)) {
-      buckets.set(key, {
-        type: ligand ? 'ligand' : 'protein',
-        name: ligand ? '' : 'Chain ' + chain,
-        sourceName, atoms: []
-      });
-    }
-    buckets.get(key).atoms.push({ line, x, y, z, element: element(line), atomName: line.slice(12, 16).trim(),
-      residue: residue + ' ' + chain + line.slice(22, 27).trim() });
-  }
-  return [...buckets.values()].filter(group => group.atoms.length);
-}
 function centeredPdb(group) {
   return group.atoms.map(atom => {
     const xyz = [atom.x, atom.y, atom.z].map((value, i) => (value - group.center[i]).toFixed(3).padStart(8)).join('');
@@ -650,7 +630,6 @@ function updateOverlayPositions() {
   const a = new Vector3(), b = new Vector3(), start = new Vector3(), end = new Vector3();
   const activeResidues = new Set();
   const visibleGroupSet = new Set(visibleGroups());
-  const inverseMatrices = new Map();
   for (let i = 0; i < overlayLines.length; i++) {
     const line = overlayLines[i];
     line.visible = false;
@@ -660,16 +639,6 @@ function updateOverlayPositions() {
     }
     a.copy(line.localA).applyMatrix4(line.groupA.component.matrix);
     b.copy(line.localB).applyMatrix4(line.groupB.component.matrix);
-    // A contact from an older score is useful only while the relative pose is close.
-    // Compare in B's frame so moving or rotating both groups together stays valid.
-    let inverseB = inverseMatrices.get(line.groupB);
-    if (!inverseB) {
-      inverseB = line.groupB.component.matrix.clone().invert();
-      inverseMatrices.set(line.groupB, inverseB);
-    }
-    if (start.copy(a).applyMatrix4(inverseB).distanceToSquared(line.relativeA) > 1.5 ** 2) {
-      contactMesh.setMatrixAt(i, emptySegment); continue;
-    }
     const cutoff = contactCutoffs[line.kind] || 5.8;
     if (a.distanceToSquared(b) > cutoff * cutoff) {
       contactMesh.setMatrixAt(i, emptySegment); continue;
@@ -692,12 +661,6 @@ function updateOverlayPositions() {
     if (!visibleGroupSet.has(site.groupA) || !visibleGroupSet.has(site.groupB)) continue;
     a.copy(site.localA).applyMatrix4(site.groupA.component.matrix);
     b.copy(site.localB).applyMatrix4(site.groupB.component.matrix);
-    let inverseB = inverseMatrices.get(site.groupB);
-    if (!inverseB) {
-      inverseB = site.groupB.component.matrix.clone().invert();
-      inverseMatrices.set(site.groupB, inverseB);
-    }
-    if (start.copy(a).applyMatrix4(inverseB).distanceToSquared(site.relativeA) > 1.5 ** 2) continue;
     const distance2 = a.distanceToSquared(b);
     if (distance2 >= site.limit ** 2) continue;
     site.visible = true;
@@ -1348,7 +1311,6 @@ function nextLigandOptimization() {
 function finishOptimization(changed, unavailable = 0) {
   optimizingKey = null;
   optimizationPending = false;
-  if (!loadCount) $('fetch').disabled = false;
   if (changed) {
     scoreBoth();
   } else {
@@ -1390,19 +1352,26 @@ function sendPendingScore(lane) {
 function chooseContactLines(pairs) {
   const previous = new Set(overlayLines.map(line => line.key));
   const contactPairs = pairs.filter(pair => pair.lines?.length);
-  const pairBudget = Math.min(24, Math.max(1, Math.floor(CONTACT_LIMIT / (contactPairs.length || 1))));
+  const pairBudget = Math.min(64, Math.max(1, Math.floor(CONTACT_LIMIT / (contactPairs.length || 1))));
+  const lineKey = line => `${line.aGroup}|${line.bGroup}|${line.aKey ?? line.aResidue}|` +
+    `${line.bKey ?? line.bResidue}|${line.kind}`;
   const lines = [];
   for (const pair of contactPairs) {
     if (lines.length >= CONTACT_LIMIT) break;
+    if (pair.lines.length <= pairBudget) {
+      lines.push(...pair.lines.map(line => ({ ...line, key: lineKey(line) })));
+      continue;
+    }
     const pairLines = [];
+    const ranked = pair.lines.map(line => ({ ...line, key: lineKey(line) }))
+      .sort((a, b) => a.d2 - b.d2 - 0.5 * (Number(previous.has(a.key)) - Number(previous.has(b.key))));
     const byKind = new Map(contactKinds.map(kind => [kind, []]));
-    for (const line of pair.lines) {
+    for (const line of ranked) {
       const bucket = byKind.get(line.kind);
-      if (bucket) bucket.push({ ...line,
-        key: `${line.aGroup}|${line.bGroup}|${line.aResidue}|${line.bResidue}|${line.kind}` });
+      if (bucket) bucket.push(line);
     }
     for (const kind of contactKinds) {
-      const ordered = byKind.get(kind).sort((a, b) => a.d2 - b.d2 - 0.5 * (Number(previous.has(a.key)) - Number(previous.has(b.key))));
+      const ordered = byKind.get(kind);
       let added = 0;
       for (const spacing of [3, 0]) for (const line of ordered) {
         if (added >= contactKindLimits[kind] || pairLines.length >= pairBudget) break;
@@ -1415,12 +1384,18 @@ function chooseContactLines(pairs) {
       }
       if (pairLines.length >= pairBudget) break;
     }
+    for (const line of ranked) {
+      if (pairLines.length >= pairBudget) break;
+      if (!pairLines.includes(line)) pairLines.push(line);
+    }
     lines.push(...pairLines.slice(0, CONTACT_LIMIT - lines.length));
   }
   return lines;
 }
 function chooseClashSites(pairs) {
   const sites = pairs.flatMap(pair => pair.clashSites || []).sort((a, b) => b.overlap - a.overlap);
+  if (sites.length <= CLASH_LIMIT) return sites.map(site => ({ ...site,
+    midpoint: site.a.map((value, i) => (value + site.b[i]) * 0.5) }));
   const chosen = [];
   for (const site of sites) {
     if (chosen.length >= CLASH_LIMIT) break;
@@ -1429,6 +1404,11 @@ function chooseClashSites(pairs) {
     chosen.push({ ...site, midpoint });
   }
   return chosen;
+}
+function markText(total, shown, noun) {
+  const label = total === 1 ? noun : noun === 'clash' ? 'clashes' : 'contacts';
+  return `${total} ${label}` +
+    (shown < total ? ` (${shown} shown)` : '');
 }
 function refreshLigandRows(pairs = displayedPairs) {
   const visible = visibleGroups();
@@ -1439,7 +1419,9 @@ function refreshLigandRows(pairs = displayedPairs) {
       (pair.a === group.id || pair.b === group.id));
     const contacts = related.reduce((total, pair) => total + pair.contacts, 0);
     const clashes = related.reduce((total, pair) => total + pair.clashes, 0);
-    group.ligandValues.textContent = `${contacts} contact${contacts === 1 ? '' : 's'} · ${clashes} clash${clashes === 1 ? '' : 'es'}`;
+    const shownContacts = related.reduce((total, pair) => total + (displayedMarkCounts.get(`${pair.a}|${pair.b}`)?.contacts || 0), 0);
+    const shownClashes = related.reduce((total, pair) => total + (displayedMarkCounts.get(`${pair.a}|${pair.b}`)?.clashes || 0), 0);
+    group.ligandValues.textContent = `${markText(contacts, shownContacts, 'contact')} · ${markText(clashes, shownClashes, 'clash')}`;
     group.optimizeButton.textContent = optimizationPending && optimizingKey === `ligand:${group.id}` ? 'Optimizing…' : 'Optimize';
     group.optimizeButton.dataset.tooltip = visible.length > 1 ?
       'Optimize · Refine ligand pose against visible objects' : 'Optimize · Relax ligand geometry';
@@ -1458,6 +1440,14 @@ function renderInterfaces(pairs) {
   ppiCards.clear();
   if (hoveredPpi && !proteinPairs.some(pair => ppiKey(pair.a, pair.b) === hoveredPpi.key))
     hoverPpi(null, null, null);
+  const lines = chooseContactLines(activePairs);
+  const sites = chooseClashSites(activePairs);
+  displayedMarkCounts = new Map();
+  for (const [items, kind] of [[lines, 'contacts'], [sites, 'clashes']]) for (const item of items) {
+    const key = `${item.aGroup}|${item.bGroup}`;
+    if (!displayedMarkCounts.has(key)) displayedMarkCounts.set(key, { contacts: 0, clashes: 0 });
+    displayedMarkCounts.get(key)[kind]++;
+  }
   refreshLigandRows(activePairs);
   for (const pair of proteinPairs) {
     const a = groupById.get(pair.a);
@@ -1475,8 +1465,9 @@ function renderInterfaces(pairs) {
     title.textContent = `${groupLabel(a)} | ${groupLabel(b)}`;
     title.title = title.textContent;
     const values = document.createElement('span');
-    values.textContent = `${pair.contacts} contact${pair.contacts === 1 ? '' : 's'} · ${pair.clashes} clash${pair.clashes === 1 ? '' : 'es'}`;
-    values.title = 'Approximate heavy-atom overlaps greater than 0.6 Å';
+    const shown = displayedMarkCounts.get(`${pair.a}|${pair.b}`) || { contacts: 0, clashes: 0 };
+    values.textContent = `${markText(pair.contacts, shown.contacts, 'contact')} · ${markText(pair.clashes, shown.clashes, 'clash')}`;
+    values.title = 'Typed residue contacts and clash sites; dense interfaces show representative marks';
     const header = document.createElement('div');
     header.className = 'interface-head';
     const button = document.createElement('button');
@@ -1505,7 +1496,6 @@ function renderInterfaces(pairs) {
     $('interfaces').append(card);
     ppiCards.set(hoverKey, card);
   }
-  const lines = chooseContactLines(activePairs);
   const inverseById = new Map(displayedTransforms.map(item => [item.id, new Matrix4().fromArray(item.matrix).invert()]));
   overlayLines = lines.flatMap(line => {
     const groupA = groupById.get(line.aGroup), groupB = groupById.get(line.bGroup);
@@ -1513,17 +1503,15 @@ function renderInterfaces(pairs) {
     if (!groupA || !groupB || !inverseA || !inverseB) return [];
     return [{ groupA, groupB, key: line.key, kind: line.kind, aResidue: line.aResidue, bResidue: line.bResidue,
       localA: new Vector3(...line.a).applyMatrix4(inverseA),
-      localB: new Vector3(...line.b).applyMatrix4(inverseB),
-      relativeA: new Vector3(...line.a).applyMatrix4(inverseB) }];
+      localB: new Vector3(...line.b).applyMatrix4(inverseB) }];
   });
-  overlayClashes = chooseClashSites(activePairs).flatMap(site => {
+  overlayClashes = sites.flatMap(site => {
     const groupA = groupById.get(site.aGroup), groupB = groupById.get(site.bGroup);
     const inverseA = inverseById.get(site.aGroup), inverseB = inverseById.get(site.bGroup);
     if (!groupA || !groupB || !inverseA || !inverseB) return [];
     return [{ groupA, groupB, aResidue: site.aResidue, bResidue: site.bResidue, limit: site.limit,
       localA: new Vector3(...site.a).applyMatrix4(inverseA),
-      localB: new Vector3(...site.b).applyMatrix4(inverseB),
-      relativeA: new Vector3(...site.a).applyMatrix4(inverseB) }];
+      localB: new Vector3(...site.b).applyMatrix4(inverseB) }];
   });
   while (clashMarkers.length < overlayClashes.length) {
     const marker = document.createElement('span');
@@ -1649,7 +1637,6 @@ function analysisError() {
   ligandOptimization = null;
   pendingAtom = pendingChangedAtom = pendingRing = pendingBond = pendingFragment = pendingJoin = pendingPlacedFragment = null;
   optimizingKey = null;
-  if (!loadCount) $('fetch').disabled = false;
   renderInterfaces(displayedPairs);
   updateHistoryButtons();
   status('Interface analysis stopped. Reload the page.');
@@ -1772,7 +1759,7 @@ function renderGroups() {
       const details = document.createElement('div');
       details.className = 'group-ligand-info';
       const values = document.createElement('span');
-      values.title = 'Contacts and clashes with all visible objects';
+      values.title = 'Typed contacts and clash sites with visible objects; dense interfaces show representative marks';
       const button = document.createElement('button');
       button.className = 'pair-optimize';
       button.dataset.tooltip = 'Optimize ligand';
@@ -1822,7 +1809,7 @@ async function mountGroup(group, add = true) {
     group.component.setPosition(group.center);
     if (group.trace) {
       group.baseColor = colors[group.paletteSlot];
-      group.representation = group.component.addRepresentation('tube', { color: group.baseColor, quality: 'medium', radiusType: 'size', radius: 0.28, radiusScale: 1 });
+      group.representation = group.component.addRepresentation('tube', { color: group.baseColor, quality: 'medium', radiusType: 'size', radius: 0.18, radiusScale: 1 });
       const trace = group.atoms.filter(atom => atom.atomName === 'CA' || atom.atomName === 'P' || atom.atomName === "C4'");
       group.fitAtoms = trace.length ? trace : group.atoms;
     } else {
@@ -1891,7 +1878,8 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
   const previousMoleculeCount = moleculeCount;
   try {
     for (const group of parsed) {
-      if (group.type === 'ligand') group.name = `molecule ${++moleculeCount}`;
+      if (group.type === 'ligand') group.name = format !== 'sdf' ? `${sourceName} · ${group.name}` :
+        name === 'Molecule' ? `molecule ${++moleculeCount}` : sourceName.replace(/\.sdf\b/i, '');
       group.source = source;
       group.paletteSlot = colorSlot;
       group.id = ++groupId;
@@ -1929,13 +1917,19 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
     syncWorkerModel(group);
   }
   scheduleAnalysis();
+  setTimeout(() => {
+    for (const group of added) if (group.type === 'protein' && groups.includes(group)) {
+      group.component.addRepresentation('surface', {
+        sele: 'not _H', color: '#aebac3', opacity: 0.34, opaqueBack: false, depthWrite: false,
+        surfaceType: 'ms', scaleFactor: 0.75, smooth: 1, useWorker: true, disablePicking: true
+      });
+    }
+  }, 0);
   return added;
 }
 function queueLoad(work) {
   stopEditing();
   loadCount++;
-  $('fetch').disabled = true;
-  $('upload').disabled = true;
   updateHistoryButtons();
   loadQueue = loadQueue.then(async () => {
     status('Loading…');
@@ -1943,7 +1937,6 @@ function queueLoad(work) {
     status('');
   }).catch(error => status(error.message)).finally(() => {
     loadCount--;
-    if (!loadCount) { $('fetch').disabled = false; $('upload').disabled = false; }
     updateHistoryButtons();
   });
   return loadQueue;
@@ -2035,14 +2028,17 @@ function updateHistoryButtons() {
   $('fit').disabled = locked || visibleGroups().length === 0;
   $('move-mode').disabled = locked;
   $('lasso-mode').disabled = locked || visibleGroups().length === 0;
+  $('upload').disabled = locked;
   document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => {
     button.disabled = locked;
   });
   const editing = !!editGroup || drawMode;
   document.querySelectorAll('.group-icon, .group-label, .group-rename, .badge').forEach(button => {
     const row = button.closest('.group');
-    button.disabled = locked || button.classList.contains('badge') &&
-      (editing && row.dataset.type !== 'ligand' || row.classList.contains('is-hidden'));
+    const badge = button.classList.contains('badge');
+    button.disabled = locked ||
+      badge && editing && row.dataset.type !== 'ligand' ||
+      badge && row.classList.contains('is-hidden');
   });
   refreshLigandRows();
 }
@@ -2544,12 +2540,13 @@ $('fetch-input').addEventListener('input', () => {
   moleculeSuggestions();
 });
 $('fetch-input').addEventListener('keydown', event => {
-  if (event.key === 'Enter') $('fetch').click();
+  if (event.key === 'Enter') { event.preventDefault(); loadQuery(); }
   if (event.key === 'Escape') clearSearchResults();
 });
-$('fetch').addEventListener('click', () => {
+function loadQuery() {
+  if (loadCount || optimizationPending || gesture) return;
   const query = $('fetch-input').value.trim();
-  if (!query) { status('Enter a PDB ID, protein or molecule name.'); return; }
+  if (!query) { status('Enter a protein or molecule name, ID, or SMILES.'); return; }
   clearSearchResults();
   const revision = searchRevision;
   queueLoad(async () => {
@@ -2568,7 +2565,7 @@ $('fetch').addEventListener('click', () => {
       await searchPdb(query, revision);
     }
   });
-});
+}
 $('upload').addEventListener('click', () => $('upload-input').click());
 $('upload-input').addEventListener('change', event => {
   const file = event.target.files?.[0];
@@ -2612,7 +2609,6 @@ function beginOptimization(key) {
   optimizationPending = true;
   optimizingKey = key;
   status('');
-  $('fetch').disabled = true;
   updateHistoryButtons();
   if (analysisTimer) clearTimeout(analysisTimer);
   analysisTimer = null;

@@ -63,6 +63,62 @@ test('a lone cyclohexane has no interface contacts or clashes', () => {
   assert.deepEqual(result.pairs, []);
 });
 
+test('reported contacts and clashes match their scored marks', () => {
+  send({ type: 'add', fastOnly: true, group: { id: 901, type: 'protein', atoms: [
+    { x: 0, y: 0, z: 0, element: 'C', residue: 'A1', atomName: 'CB', resName: 'ALA' },
+    { x: 20, y: 0, z: 0, element: 'N', residue: 'A2', atomName: 'NZ', resName: 'LYS' }
+  ] } });
+  send({ type: 'add', fastOnly: true, group: { id: 902, type: 'protein', atoms: [
+    { x: 3.8, y: 0, z: 0, element: 'C', residue: 'B1', atomName: 'CB', resName: 'ALA' },
+    { x: 21, y: 0, z: 0, element: 'O', residue: 'B2', atomName: 'OD1', resName: 'ASP' }
+  ] } });
+  for (const fast of [true, false]) {
+    const pair = send({ type: 'score', fast, transforms: [901, 902].map(id =>
+      ({ id, matrix: new Matrix4().toArray() })) }).pairs[0];
+    assert.equal(pair.contacts, 1);
+    assert.equal(pair.lines.length, 1);
+    assert.equal(pair.clashes, 1);
+    assert.equal(pair.clashSites.length, 1);
+  }
+});
+
+test('ligand atoms contacting one protein residue get separate lines', () => {
+  send({ type: 'add', group: { id: 903, type: 'ligand', atoms: [
+    { x: 0, y: 0, z: 0, element: 'C', residue: 'L1', atomName: 'C1', resName: 'LIG' },
+    { x: 0, y: 1.2, z: 0, element: 'C', residue: 'L1', atomName: 'C2', resName: 'LIG' }
+  ] } });
+  send({ type: 'add', fastOnly: true, group: { id: 904, type: 'protein', atoms: [
+    { x: 3.8, y: 0, z: 0, element: 'C', residue: 'P1', atomName: 'CB', resName: 'ALA' }
+  ] } });
+  const pair = send({ type: 'score', fast: true, transforms: [903, 904].map(id =>
+    ({ id, matrix: new Matrix4().toArray() })) }).pairs[0];
+  assert.equal(pair.contacts, 2);
+  assert.equal(pair.lines.length, 2);
+  assert.equal(pair.clashes, 0);
+});
+
+test('closing a cyclopropyl ring beside phenyl relaxes its attachment angles', () => {
+  const phenyl = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const root = phenyl.atoms[0];
+  const first = { x: root.x + 1.54, y: root.y, z: root.z, element: 'C' };
+  const second = { x: first.x + 1.54, y: first.y, z: first.z, element: 'C' };
+  const third = { x: first.x + 0.8, y: first.y + 1.1, z: first.z + 0.1, element: 'C' };
+  const atoms = [...phenyl.atoms, first, second, third];
+  const bonds = [...phenyl.bonds, [0, 6, 1], [6, 7, 1], [6, 8, 1]];
+  const points = send({ type: 'closeRing', atoms, bonds, start: 7, end: 8 }).positions;
+  assert.ok(points);
+  const angle = (a, center, b) => {
+    const u = points[a].map((value, axis) => value - points[center][axis]);
+    const v = points[b].map((value, axis) => value - points[center][axis]);
+    return Math.acos(u.reduce((sum, value, axis) => sum + value * v[axis], 0) /
+      Math.hypot(...u) / Math.hypot(...v)) * 180 / Math.PI;
+  };
+  assert.ok(Math.abs(distance(points[7], points[8]) - 1.54) < 0.08);
+  assert.ok(Math.abs(angle(7, 6, 8) - 60) < 5);
+  assert.ok(Math.abs(angle(0, 6, 7) - 110) < 15);
+  assert.ok(Math.abs(angle(0, 6, 8) - 110) < 15);
+});
+
 test('worker places a dragged ethane bond along the requested direction', () => {
   const result = send({ type: 'placeFragment', kind: 'bond', center: [4, 2, 0],
     right: [1, 0, 0], up: [0, 1, 0], preferred: [0, 1, 0] });

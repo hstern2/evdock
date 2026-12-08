@@ -207,6 +207,17 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     excluded.add(pairKey(a, b));
     bondTerms.push([a, b, ideal, aromaticEdges.has(pairKey(a, b)) ? 500 : 150, false]);
   }
+  const smallRingAngles = new Map();
+  for (let center = 0; center < count; center++) {
+    const attached = neighbors[center].map(([index]) => index);
+    for (let i = 0; i < attached.length; i++) for (let j = i + 1; j < attached.length; j++) {
+      const a = attached[i], b = attached[j];
+      const angle = neighbors[a].some(([index]) => index === b) ? 60 :
+        neighbors[a].some(([index]) => index !== center &&
+          neighbors[b].some(([other]) => other === index)) ? 90 : null;
+      if (angle) smallRingAngles.set(`${center}:${pairKey(a, b)}`, angle);
+    }
+  }
   for (const center of sp2) {
     const attached = neighbors[center];
     if (attached.length < 3) continue;
@@ -245,12 +256,15 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       const inRing = ringAtoms?.has(center) && ringAtoms.has(a) && ringAtoms.has(b);
       const aromaticAngle = inRing && ring.aromatic ? 180 - 360 / ring.size :
         aromaticAngles.get(`${center}:${pairKey(a, b)}`);
-      const angle = aromaticAngle ?? (multipleCount[center] >= 2 ? 180 :
+      const smallRingAngle = smallRingAngles.get(`${center}:${pairKey(a, b)}`);
+      if (smallRingAngle === 60) continue; // Three bond lengths already fix this angle.
+      const angle = aromaticAngle ?? smallRingAngle ??
+        (multipleCount[center] >= 2 ? 180 :
         sp2.has(center) ? attached.length === 3 && aromaticOpenings.has(center) ?
           (360 - aromaticOpenings.get(center)) / 2 : 120 :
         element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5);
       const target = Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));
-      terms.push([a, b, target, 14, false]);
+      terms.push([a, b, target, 60, false]);
       // A perfectly straight seed has zero transverse gradient for a bent angle.
       if (angle < 160 && (mobile[b] || mobile[a])) {
         const ax = coords[3 * a] - coords[3 * center], ay = coords[3 * a + 1] - coords[3 * center + 1];
