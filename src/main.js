@@ -3,6 +3,7 @@ import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh
 import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeBondComponents } from './ligand-edit.js';
 import { ringTemplates } from './ligand-fragments.js';
 import { isGroupHovered, nextSelection } from './group-interaction.js';
+import { pointInPolygon } from './lasso.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
 
@@ -18,7 +19,7 @@ document.getElementById('app').innerHTML = [
   '<div class="load-row"><input id="fetch-input" aria-label="Enter protein or molecule name, ID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES · Enter to load" placeholder="enter protein or molecule name, ID, or SMILES"><button id="fetch">Load</button><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><input id="upload-input" type="file" accept=".pdb,.cif,.mmcif,.sdf" hidden></div>',
   '<div id="search-results" hidden></div>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button></section>',
   '<section class="edit-toolbar" role="toolbar" aria-label="Edit tools"><div class="element-tools">',
   '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order; click atom to add carbon · Click or drag space to draw ethane" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
   ...atomTools.map(element => `<button data-element="${element}" title="${element} · Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
@@ -29,7 +30,7 @@ document.getElementById('app').innerHTML = [
   '<section id="contact-controls" hidden>',
   '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
-  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left or middle drag rotates · Right, Ctrl, or Shift drag translates · Wheel zooms"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="edit-preview"><div id="edit-atom-preview" hidden></div><div id="edit-bond-preview" hidden></div></div><div id="draw-preview" hidden></div></main></div>'
+  '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left or middle drag rotates · Right, Ctrl, or Shift drag translates · Wheel zooms"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="edit-preview"><div id="edit-atom-preview" hidden></div><div id="edit-bond-preview" hidden></div></div><div id="draw-preview" hidden></div><div id="lasso-layer" hidden><svg id="lasso-svg" aria-hidden="true" preserveAspectRatio="none"><path id="lasso-path"/></svg></div></main></div>'
 ].join('');
 
 const $ = id => document.getElementById(id);
@@ -249,6 +250,8 @@ let hoveredPpi = null;
 let hoveredPpiSource = null;
 const ppiCards = new Map();
 let selected = new Set();
+let lassoMode = false;
+let lassoStroke = null;
 let suppressMoveClick = false;
 let analysisRevision = 0;
 let renderedRevision = 0;
@@ -839,6 +842,7 @@ async function applyLigandGraph(group, graph) {
   }
 }
 function stopEditing(render = true) {
+  stopLasso(false);
   editGroup = null;
   drawMode = false;
   editTool = 'C';
@@ -847,6 +851,23 @@ function stopEditing(render = true) {
   showEditPreview(null);
   $('draw-preview').hidden = true;
   if (render) renderGroups();
+}
+function stopLasso(render = true) {
+  lassoMode = false;
+  lassoStroke = null;
+  $('lasso-layer').hidden = true;
+  $('lasso-path').setAttribute('d', '');
+  if (render) renderGroups();
+}
+function startLasso() {
+  if (loadCount || optimizationPending || gesture || !visibleGroups().length) return;
+  if (lassoMode) { stopLasso(); return; }
+  stopEditing(false);
+  lassoMode = true;
+  $('lasso-layer').hidden = false;
+  hoverGroup(null);
+  if (hoveredPpi) hoverPpi(null, null, null);
+  renderGroups();
 }
 function startEditing(group) {
   if (editGroup === group && !drawMode) return;
@@ -1652,8 +1673,10 @@ function renderGroups() {
     showEditPreview(null);
   }
   const editing = !!editGroup || drawMode;
-  $('move-mode').classList.toggle('active', !editing);
-  $('move-mode').setAttribute('aria-pressed', String(!editing));
+  $('move-mode').classList.toggle('active', !editing && !lassoMode);
+  $('move-mode').setAttribute('aria-pressed', String(!editing && !lassoMode));
+  $('lasso-mode').classList.toggle('active', lassoMode);
+  $('lasso-mode').setAttribute('aria-pressed', String(lassoMode));
   $('groups').replaceChildren();
   for (const group of groups) {
     const row = document.createElement('div');
@@ -1990,6 +2013,7 @@ function applyVisibility(group, state) {
   if (!groups.includes(group)) return;
   if (state && selected.has(group)) selectGroups([...selected].filter(item => item !== group));
   group.hidden = state;
+  if (lassoMode && !visibleGroups().length) stopLasso(false);
   if (state && hovered === group) hoverGroup(null);
   group.component.setVisibility(!state);
   colorGroup(group);
@@ -2010,6 +2034,7 @@ function updateHistoryButtons() {
   $('redo').disabled = locked || historyIndex === history.length;
   $('fit').disabled = locked || visibleGroups().length === 0;
   $('move-mode').disabled = locked;
+  $('lasso-mode').disabled = locked || visibleGroups().length === 0;
   document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => {
     button.disabled = locked;
   });
@@ -2228,6 +2253,70 @@ function endGesture(event) {
 }
 let cursorFrame = 0;
 const canvas = stage.viewer.renderer.domElement;
+const lassoLayer = $('lasso-layer');
+function lassoPoint(event) {
+  const rect = lassoLayer.getBoundingClientRect();
+  return [Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+    Math.max(0, Math.min(rect.height, event.clientY - rect.top))];
+}
+function lassoHits(polygon) {
+  const xs = polygon.map(point => point[0]), ys = polygon.map(point => point[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const height = lassoLayer.clientHeight, position = new Vector3();
+  return visibleGroups().filter(group => {
+    const atoms = group.fitAtoms, stride = Math.max(1, Math.ceil(atoms.length / 3000));
+    for (let i = 0; i < atoms.length; i += stride) {
+      const screen = stage.viewerControls.getPositionOnCanvas(world(group, atoms[i], position));
+      const x = screen.x, y = height - screen.y;
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY && pointInPolygon(x, y, polygon))
+        return true;
+    }
+    return false;
+  });
+}
+lassoLayer.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !lassoMode) return;
+  lassoStroke = { pointerId: event.pointerId, points: [lassoPoint(event)], additive: event.shiftKey };
+  const rect = lassoLayer.getBoundingClientRect();
+  $('lasso-svg').setAttribute('viewBox', `0 0 ${rect.width} ${rect.height}`);
+  lassoLayer.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+lassoLayer.addEventListener('pointermove', event => {
+  if (!lassoStroke || event.pointerId !== lassoStroke.pointerId) return;
+  const point = lassoPoint(event), previous = lassoStroke.points.at(-1);
+  if (Math.hypot(point[0] - previous[0], point[1] - previous[1]) < 3) return;
+  if (lassoStroke.points.length >= 1024) return;
+  lassoStroke.points.push(point);
+  $('lasso-path').setAttribute('d', lassoStroke.points.map(([x, y], i) =>
+    `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ') + ' Z');
+  event.preventDefault();
+});
+lassoLayer.addEventListener('pointerup', event => {
+  if (!lassoStroke || event.pointerId !== lassoStroke.pointerId) return;
+  const { points, additive } = lassoStroke;
+  const point = lassoPoint(event), previous = points.at(-1);
+  if (Math.hypot(point[0] - previous[0], point[1] - previous[1]) >= 3) points.push(point);
+  lassoLayer.releasePointerCapture(event.pointerId);
+  const xs = points.map(item => item[0]), ys = points.map(item => item[1]);
+  if (points.length >= 3 && (Math.max(...xs) - Math.min(...xs)) *
+      (Math.max(...ys) - Math.min(...ys)) > 36) {
+    const hits = lassoHits(points);
+    selectGroups(additive || event.shiftKey ? [...selected, ...hits] : hits);
+  } else {
+    const rect = lassoLayer.getBoundingClientRect();
+    const pick = stage.pickingControls.pick(point[0], rect.height - point[1]);
+    const group = groups.find(item => item.component === pick?.component);
+    if (group && !group.hidden) selectGroup(group, additive || event.shiftKey);
+    else if (!additive && !event.shiftKey) selectGroups([]);
+  }
+  stopLasso();
+  event.preventDefault();
+});
+lassoLayer.addEventListener('pointercancel', event => {
+  if (event.pointerId === lassoStroke?.pointerId) stopLasso();
+});
 canvas.addEventListener('click', event => {
   if (suppressMoveClick) { suppressMoveClick = false; return; }
   if (event.button !== 0 || editGroup || drawMode || loadCount || optimizationPending || gesture) return;
@@ -2495,6 +2584,7 @@ $('fit').addEventListener('click', () => { if (!loadCount) fitView(); });
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('move-mode').addEventListener('click', () => stopEditing());
+$('lasso-mode').addEventListener('click', startLasso);
 document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => button.addEventListener('click', () => {
   const tool = button.dataset.tool || button.dataset.element || button.dataset.fragment || 'erase';
   if (!editGroup && !drawMode) startDrawing(tool);
@@ -2518,6 +2608,7 @@ function followerLigands(protein) {
   })()).map(group => group.id);
 }
 function beginOptimization(key) {
+  stopLasso();
   optimizationPending = true;
   optimizingKey = key;
   status('');
@@ -2547,6 +2638,7 @@ function startLigandOptimization(group) {
 }
 window.addEventListener('keydown', event => {
   if (event.altKey || event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (event.key === 'Escape' && lassoMode) { event.preventDefault(); stopLasso(); return; }
   if (event.key === 'Escape' && (editGroup || drawMode)) { event.preventDefault(); stopEditing(); return; }
   const key = event.key.toLowerCase();
   const modifier = event.ctrlKey || event.metaKey;

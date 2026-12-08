@@ -13,6 +13,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and click **Load**. |
 | Open a file | Use the upload icon beside Load for a PDB, CIF, mmCIF, or SDF file. Loading returns to Move. |
 | Select / move | Click an object in the canvas or left list to select only it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |
+| Lasso selection | Choose Lasso, then drag a loop around objects. Shift adds to the selection. Move returns when you release. |
 | Move the view | Drag empty canvas with the same controls. Scroll to zoom. |
 | Change an atom | Choose C, N, O, S, F, Cl, Br, P, or I; click an atom to change it. Click empty canvas to start a molecule with that atom. |
 | Bond tool | Click a bond to cycle through allowed orders or an atom to add carbon. Click or drag in empty canvas to place ethane. |
