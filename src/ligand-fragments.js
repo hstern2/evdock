@@ -1,4 +1,5 @@
 import { addAtomPosition, canChangeAtom, canGrow } from './ligand-edit.js';
+import { aromaticCycles } from './ligand-geometry.js';
 
 const radius = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, F: 1.47, CL: 1.75, BR: 1.85 };
 const xyz = atom => [atom.x, atom.y, atom.z];
@@ -100,6 +101,9 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
   if (length < 0.9 || length > 1.8) return null;
   const edge = unit(end.map((value, axis) => value - start[axis]));
   const midpoint = start.map((value, axis) => (value + end[axis]) / 2);
+  const sharedAromatic = ring.doubles.length && aromaticCycles(atoms, bonds).find(cycle =>
+    cycle.some((index, i) => index === a && cycle[(i + 1) % cycle.length] === b ||
+      index === b && cycle[(i + 1) % cycle.length] === a));
   const attached = [];
   const neighborsA = [], neighborsB = [];
   for (const [first, second] of bonds) {
@@ -120,6 +124,14 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
     const reference = Math.abs(edge[2]) < 0.8 ? [0, 0, 1] : [0, 1, 0];
     outward = cross(edge, reference);
   }
+  if (sharedAromatic) {
+    const [first, second, third] = sharedAromatic.slice(0, 3).map(i => xyz(atoms[i]));
+    const normal = unit(cross(second.map((value, axis) => value - first[axis]),
+      third.map((value, axis) => value - first[axis])));
+    const depth = outward.reduce((sum, value, axis) => sum + value * normal[axis], 0);
+    outward = outward.map((value, axis) => value - depth * normal[axis]);
+    if (Math.hypot(...outward) < 0.1) outward = cross(normal, edge);
+  }
   outward = unit(outward);
   const around = unit(cross(edge, outward));
   const nearbyExisting = atoms.filter((atom, i) => i !== a && i !== b && distance(xyz(atom), midpoint) < 8);
@@ -135,6 +147,7 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
   const step = (low + high) / 2;
   const ringRadius = side / (2 * Math.sin(step / 2));
   const apothem = Math.sqrt(Math.max(0, ringRadius ** 2 - (length / 2) ** 2));
+  const turns = sharedAromatic ? [0] : Array.from({ length: 16 }, (_, i) => i);
   let best = null;
   for (let templateEdge = 0; templateEdge < n; templateEdge++) for (const direction of [-1, 1]) {
     const template = Array.from({ length: n }, (_, i) =>
@@ -144,7 +157,7 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
     const orders = [1];
     for (let i = 2; i < n; i++) orders.push(demand[template[i]] - orders[i - 2]);
     if (orders.at(-1) !== 1 || orders.some(order => order < 1 || order > 2)) continue;
-    for (let turn = 0; turn < 16; turn++) for (const pucker of ring.doubles.length ? [0] : [-0.4, 0.4]) {
+    for (const turn of turns) for (const pucker of ring.doubles.length ? [0] : [-0.4, 0.4]) {
       const angle = turn * 2 * Math.PI / 16;
       const outwardTurn = outward.map((value, axis) => value * Math.cos(angle) + around[axis] * Math.sin(angle));
       const normal = unit(cross(edge, outwardTurn));

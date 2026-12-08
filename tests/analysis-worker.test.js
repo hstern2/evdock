@@ -114,3 +114,32 @@ test('ligand Optimize keeps a carbonyl center planar near a protein', () => {
     Math.hypot(...normal)) < 0.02);
   assert.ok(Math.abs(distance(points[0], points[1]) - 1.32) < 0.1);
 });
+
+test('ring tool and Optimize keep a fused aromatic system flat beside a pocket atom', () => {
+  const base = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  send({ type: 'add', group: { id: 817, type: 'protein', atoms: [
+    { x: 2.1, y: 1.2, z: 0, element: 'C', residue: 'C1', atomName: 'CA', resName: 'ALA' }
+  ] } });
+  const transforms = [{ id: 817, matrix: new Matrix4().toArray() }];
+  const edited = send({ type: 'addFragment', id: 818, atoms: base.atoms, bonds: base.bonds,
+    anchor: 0, fuseBond: [0, 1], fragment: 'phenyl', transforms }).result;
+  assert.ok(edited);
+  const extended = send({ type: 'addFragment', id: 818, atoms: edited.atoms,
+    bonds: edited.bonds, anchor: 6, fuseBond: [6, 7], fragment: 'phenyl', transforms }).result;
+  assert.ok(extended);
+  const optimized = send({ type: 'optimizeLigand', id: 818, atoms: extended.atoms,
+    bonds: extended.bonds, transforms, targetId: 817 }).result;
+  const poses = [extended.atoms.map(atom => [atom.x, atom.y, atom.z]),
+    optimized?.positions || extended.atoms.map(atom => [atom.x, atom.y, atom.z])];
+  for (const [pass, points] of poses.entries()) {
+    const a = points[1].map((value, i) => value - points[0][i]);
+    const b = points[2].map((value, i) => value - points[0][i]);
+    const normal = [a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const norm = Math.hypot(...normal);
+    assert.ok(points.every(point => Math.abs(point.reduce((sum, value, i) =>
+      sum + (value - points[0][i]) * normal[i], 0) / norm) < 0.03));
+    assert.ok(extended.bonds.every(([i, j]) =>
+      Math.abs(distance(points[i], points[j]) - 1.4) < (pass ? 0.05 : 0.08)));
+  }
+});

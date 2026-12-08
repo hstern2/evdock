@@ -9,7 +9,7 @@ const volume = (xyz, a, b, c, d) => {
   return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
 };
 
-function aromaticCycles(atoms, bonds) {
+export function aromaticCycles(atoms, bonds) {
   const graph = atoms.map(() => []), doubleCount = atoms.map(() => 0);
   for (const [a, b, order = 1] of bonds) {
     if (!graph[a] || !graph[b] || a === b) continue;
@@ -40,6 +40,14 @@ function aromaticCycles(atoms, bonds) {
     walk([start], 0);
   }
   return [...found.values()];
+}
+
+export function hasDistortedAromaticBonds(atoms, bonds, tolerance = 0.04) {
+  const edges = new Set(aromaticCycles(atoms, bonds).flatMap(cycle => cycle.map((index, i) =>
+    pairKey(index, cycle[(i + 1) % cycle.length]))));
+  return bonds.some(([a, b]) => edges.has(pairKey(a, b)) &&
+    Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y,
+      atoms[a].z - atoms[b].z) - 1.4) > tolerance);
 }
 
 function planarBonds(atoms, bonds) {
@@ -197,7 +205,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     neighbors[a].push([b, ideal, order]);
     neighbors[b].push([a, ideal, order]);
     excluded.add(pairKey(a, b));
-    bondTerms.push([a, b, ideal, 150, false]);
+    bondTerms.push([a, b, ideal, aromaticEdges.has(pairKey(a, b)) ? 500 : 150, false]);
   }
   for (const center of sp2) {
     const attached = neighbors[center];
