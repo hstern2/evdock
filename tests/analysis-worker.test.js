@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { standaloneRing } from '../src/ligand-fragments.js';
-import { relaxAddedGeometry } from '../src/ligand-geometry.js';
+import { standaloneRing, fuseRing } from '../src/ligand-fragments.js';
+import { planarizeSp2Geometry, relaxAddedGeometry } from '../src/ligand-geometry.js';
 import { addAtomPosition } from '../src/ligand-edit.js';
 import { Matrix4 } from 'three';
 
@@ -117,6 +117,40 @@ test('closing a cyclopropyl ring beside phenyl relaxes its attachment angles', (
   assert.ok(Math.abs(angle(7, 6, 8) - 60) < 5);
   assert.ok(Math.abs(angle(0, 6, 7) - 110) < 15);
   assert.ok(Math.abs(angle(0, 6, 8) - 110) < 15);
+});
+
+test('one click settles a drawn fused ring in the 7AMA protein pocket', () => {
+  const ring = standaloneRing('phenyl', [-15.802, -12.761, -16.577], [1, 0, 0], [0, 1, 0]);
+  const ligand = fuseRing(ring.atoms, ring.bonds, 0, 1, 'cyclopentyl');
+  const pocket = [
+    [-12.931, -10.680, -16.330, 'O'], [-11.878, -10.341, -15.792, 'C'],
+    [-11.339, -11.165, -14.634, 'C'], [-12.476, -11.763, -13.887, 'N'],
+    [-11.179, -9.263, -16.101, 'N'], [-18.395, -15.203, -15.625, 'C'],
+    [-15.329, -10.016, -13.441, 'C'], [-16.914, -12.189, -14.085, 'C'],
+    [-10.406, -12.262, -15.139, 'C'], [-17.821, -15.756, -14.362, 'C'],
+    [-11.338, -8.464, -17.339, 'C'], [-12.853, -11.240, -12.730, 'C'],
+    [-18.868, -16.296, -16.571, 'C'], [-17.213, -15.685, -19.431, 'N'],
+    [-14.779, -16.608, -18.800, 'O']
+  ].map(([x, y, z, element], i) => ({ x, y, z, element, residue: `P${i}`,
+    resName: 'ALA', atomName: `C${i}` }));
+  send({ type: 'add', fastOnly: true, group: { id: 905, type: 'protein', atoms: pocket } });
+  const transforms = [{ id: 905, matrix: new Matrix4().toArray() }];
+  const first = send({ type: 'optimizeLigand', id: 906, atoms: ligand.atoms,
+    bonds: ligand.bonds, targetId: null, transforms }).result;
+  assert.ok(first);
+  assert.ok(first.before > 0);
+  assert.equal(first.after, 0);
+  const settled = ligand.atoms.map((atom, i) => ({ ...atom,
+    x: first.positions[i][0], y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.ok(settled.every((atom, i) => distance([atom.x, atom.y, atom.z],
+    [ligand.atoms[i].x, ligand.atoms[i].y, ligand.atoms[i].z]) < 4));
+  assert.ok(settled.some(atom => pocket.some(other => distance(
+    [atom.x, atom.y, atom.z], [other.x, other.y, other.z]) < 4.5)));
+  const flattened = planarizeSp2Geometry(settled, ligand.bonds);
+  assert.ok(flattened.every((atom, i) => distance([atom.x, atom.y, atom.z],
+    [settled[i].x, settled[i].y, settled[i].z]) < 0.05));
+  assert.equal(send({ type: 'optimizeLigand', id: 906, atoms: settled,
+    bonds: ligand.bonds, targetId: null, transforms }).result, null);
 });
 
 test('worker places a dragged ethane bond along the requested direction', () => {

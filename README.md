@@ -25,7 +25,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 
 New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Aromatic rings and sp² centers stay planar. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. PDB ligands show their source, residue code, chain, and residue number; drawn molecules use molecule 1, molecule 2, etc. Double-click a name to rename it. Show/hide, delete, undo/redo, and Fit view are in the left pane.
 
-Contact counts follow typed interaction sites; clash counts group overlapping atoms at a site. Dense interfaces show representative lines and Xs.
+Contact counts include all typed interaction sites, all drawn as lightweight lines. Clash counts group overlaps at a site; dense clashes show representative X marks. The legend's colored dash and dot patterns match interface marks; solid sticks show residues.
 
 ## Run on Linux
 

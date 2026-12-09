@@ -397,14 +397,8 @@ self.onmessage = event => {
         .map(atom => [atom.x, atom.y, atom.z]) };
     if (!result && planarAtoms.some((atom, i) =>
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
-        atom.z - message.atoms[i].z) > 1e-4))
+        atom.z - message.atoms[i].z) > 0.01))
       result = { positions: planarAtoms.map(atom => [atom.x, atom.y, atom.z]) };
-    if (result?.positions) {
-      const positioned = planarAtoms.map((atom, i) => ({ ...atom,
-        x: result.positions[i][0], y: result.positions[i][1], z: result.positions[i][2] }));
-      result.positions = planarizeSp2Geometry(positioned, message.bonds)
-        .map(atom => [atom.x, atom.y, atom.z]);
-    }
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {

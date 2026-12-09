@@ -1,10 +1,12 @@
 import * as NGL from 'ngl';
-import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color } from 'three';
+import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color,
+  BufferGeometry, BufferAttribute, DynamicDrawUsage, LineSegments, LineBasicMaterial } from 'three';
 import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeBondComponents } from './ligand-edit.js';
 import { ringTemplates } from './ligand-fragments.js';
 import { isGroupHovered, nextSelection } from './group-interaction.js';
 import { pointInPolygon } from './lasso.js';
 import { parsePdb } from './pdb.js';
+import { contactColors, contactStyles } from './contact-styles.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
 
@@ -12,6 +14,11 @@ const atomTools = ['C', 'N', 'O', 'S', 'F', 'CL', 'BR', 'P', 'I'];
 const ringLabels = { phenyl: 'Phenyl', cyclopentyl: 'Cyclopentane', cyclohexyl: 'Cyclohexane',
   pyridine: 'Pyridine', pyrimidine: 'Pyrimidine', imidazole: 'Imidazole', furan: 'Furan',
   thiophene: 'Thiophene', piperidine: 'Piperidine', morpholine: 'Morpholine' };
+const contactLegend = Object.entries(contactStyles).map(([kind, style]) => {
+  const marks = style.parts.map(([from, to]) =>
+    `<line x1="${2 + 20 * from}" x2="${2 + 20 * to}" y1="4" y2="4"/>`).join('');
+  return `<span title="${kind === 'hbond' || kind === 'salt' ? 'Distance-based candidate' : style.label}"><svg viewBox="0 0 24 8" aria-hidden="true" stroke="${style.color}">${marks}</svg>${style.label}</span>`;
+}).join('');
 
 document.getElementById('app').innerHTML = [
   '<div class="shell"><aside>',
@@ -29,7 +36,7 @@ document.getElementById('app').innerHTML = [
   '</div></section>',
   '<section id="interface-section" hidden aria-label="Protein interfaces"><h2>INTERFACES</h2><div id="interfaces"></div></section>',
   '<section id="contact-controls" hidden>',
-  '<div class="legend"><span class="hydrophobic">Hydrophobic</span><span class="hbond" title="Distance-based candidate">H-bond</span><span class="salt" title="Distance-based candidate">Salt bridge</span><span class="pi-stack">π stack</span><span class="cation-pi">Cation–π</span><span class="polar">Polar</span><span class="metal">Metal</span><span class="clash">Clash</span></div>',
+  `<div class="legend">${contactLegend}<span class="clash">Clash</span></div>`,
   '<label class="distance-toggle"><input id="distances" type="checkbox"> Show distances</label></section>',
   '</aside><main><div id="viewport" tabindex="0" aria-label="Molecular viewer" title="Left or middle drag rotates · Right, Ctrl, or Shift drag translates · Wheel zooms"></div><div id="clash-markers"></div><div id="distance-labels"></div><div id="edit-preview"><div id="edit-atom-preview" hidden></div><div id="edit-bond-preview" hidden></div></div><div id="draw-preview" hidden></div><div id="lasso-layer" hidden><svg id="lasso-svg" aria-hidden="true" preserveAspectRatio="none"><path id="lasso-path"/></svg></div></main></div>'
 ].join('');
@@ -117,7 +124,8 @@ document.addEventListener('pointerdown', hideTooltip);
 document.addEventListener('wheel', hideTooltip, { passive: true });
 document.addEventListener('scroll', hideTooltip, true);
 document.addEventListener('keydown', hideTooltip);
-const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1, tooltip: false });
+const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1,
+  lightIntensity: 1.7, ambientIntensity: 0.18, tooltip: false });
 stage.keyControls.clear();
 stage.setParameters({ cameraType: 'perspective', clipNear: 0, clipDist: 0.1 });
 stage.viewer.renderer.setClearColor(0xffffff, 1);
@@ -198,18 +206,29 @@ const groups = [];
 function visibleGroups() { return groups.filter(group => !group.hidden); }
 const analysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
 const liveAnalysis = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
-const CONTACT_LIMIT = 128;
 const DISTANCE_LIMIT = 64;
 const CLASH_LIMIT = 48;
 const STICK_LIMIT = 2000;
-const contactColors = { hydrophobic: '#df9e40', hbond: '#32a8cf', salt: '#a76cc5', piStack: '#508cda', cationPi: '#b36dbb', polar: '#66b5a4', metal: '#6a83a8' };
 const contactCutoffs = { cationPi: 6.2, piStack: 5.8, hydrophobic: 4.3, hbond: 3.8,
   salt: 4.3, metal: 3.3, polar: 4.3 };
-const contactKinds = ['metal', 'salt', 'piStack', 'cationPi', 'hbond', 'hydrophobic', 'polar'];
-const contactKindLimits = { metal: 3, salt: 3, piStack: 3, cationPi: 3, hbond: 5, hydrophobic: 5, polar: 3 };
-const contactMesh = new InstancedMesh(new CylinderGeometry(0.055, 0.055, 1, 6),
-  new MeshBasicMaterial({ transparent: true, opacity: 0.9, depthTest: true }), CONTACT_LIMIT);
-contactMesh.count = 0;
+const contactGeometry = new BufferGeometry();
+const contactMesh = new LineSegments(contactGeometry,
+  new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72,
+    depthTest: true, depthWrite: false }));
+let contactPositions = new Float32Array(0), contactColorData = new Float32Array(0);
+function sizeContactGeometry(marks) {
+  const needed = marks * 6;
+  if (contactPositions.length < needed) {
+    const capacity = Math.max(needed, contactPositions.length * 2, 1536);
+    contactGeometry.dispose();
+    contactPositions = new Float32Array(capacity);
+    contactColorData = new Float32Array(capacity);
+    contactGeometry.setAttribute('position', new BufferAttribute(contactPositions, 3).setUsage(DynamicDrawUsage));
+    contactGeometry.setAttribute('color', new BufferAttribute(contactColorData, 3).setUsage(DynamicDrawUsage));
+  }
+  contactGeometry.setDrawRange(0, marks * 2);
+}
+sizeContactGeometry(0);
 contactMesh.frustumCulled = false;
 stage.viewer.translationGroup.add(contactMesh);
 const stickMesh = new InstancedMesh(new CylinderGeometry(0.10, 0.10, 1, 6),
@@ -283,7 +302,6 @@ let pendingPlacedFragment = null;
 let optimizingKey = null;
 let displayedPairs = [];
 let displayedTransforms = [];
-let displayedMarkCounts = new Map();
 let overlayLines = [];
 let overlayClashes = [];
 const distanceLabels = [];
@@ -293,17 +311,25 @@ function ppiKey(a, b) { return [a, b].sort((x, y) => x - y).join('|'); }
 function isHoveredGroup(group) {
   return isGroupHovered(group, hovered, hoveredPpi);
 }
+function setContactColor(line, color) {
+  const { r, g, b } = color;
+  for (let part = 0; part < line.parts.length; part++) {
+    const offset = (line.markStart + part) * 6;
+    contactColorData[offset] = contactColorData[offset + 3] = r;
+    contactColorData[offset + 1] = contactColorData[offset + 4] = g;
+    contactColorData[offset + 2] = contactColorData[offset + 5] = b;
+  }
+}
 function updatePpiHoverStyles() {
   for (const [key, card] of ppiCards) {
     card.classList.toggle('hovered', hovered ?
       hovered.type === 'protein' && card.ppiGroups.includes(hovered) : hoveredPpi?.key === key);
   }
-  for (let i = 0; i < overlayLines.length; i++) {
-    const line = overlayLines[i];
+  for (const line of overlayLines) {
     const active = !hovered && hoveredPpi?.key === ppiKey(line.groupA.id, line.groupB.id);
-    contactMesh.setColorAt(i, new Color(active ? '#f0a329' : contactColors[line.kind]));
+    setContactColor(line, new Color(active ? '#f0a329' : contactColors[line.kind]));
   }
-  if (contactMesh.instanceColor) contactMesh.instanceColor.needsUpdate = true;
+  contactGeometry.attributes.color.needsUpdate = true;
   stage.viewer.requestRender();
 }
 function hoverPpi(key, groupsForPair, source) {
@@ -635,15 +661,27 @@ function updateOverlayPositions() {
     line.visible = false;
     line.drawn = false;
     if (!visibleGroupSet.has(line.groupA) || !visibleGroupSet.has(line.groupB)) {
-      contactMesh.setMatrixAt(i, emptySegment); continue;
+      contactPositions.fill(0, line.markStart * 6, (line.markStart + line.parts.length) * 6);
+      continue;
     }
     a.copy(line.localA).applyMatrix4(line.groupA.component.matrix);
     b.copy(line.localB).applyMatrix4(line.groupB.component.matrix);
     const cutoff = contactCutoffs[line.kind] || 5.8;
     if (a.distanceToSquared(b) > cutoff * cutoff) {
-      contactMesh.setMatrixAt(i, emptySegment); continue;
+      contactPositions.fill(0, line.markStart * 6, (line.markStart + line.parts.length) * 6);
+      continue;
     }
-    setSegment(contactMesh, i, a, b);
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    for (let part = 0; part < line.parts.length; part++) {
+      const [from, to] = line.parts[part];
+      const offset = (line.markStart + part) * 6;
+      contactPositions[offset] = a.x + dx * from;
+      contactPositions[offset + 1] = a.y + dy * from;
+      contactPositions[offset + 2] = a.z + dz * from;
+      contactPositions[offset + 3] = a.x + dx * to;
+      contactPositions[offset + 4] = a.y + dy * to;
+      contactPositions[offset + 5] = a.z + dz * to;
+    }
     line.drawn = true;
     if ($('distances').checked && i < DISTANCE_LIMIT) {
       line.visible = true;
@@ -654,7 +692,7 @@ function updateOverlayPositions() {
     activeResidues.add(line.groupA.id + '|' + line.aResidue);
     activeResidues.add(line.groupB.id + '|' + line.bResidue);
   }
-  contactMesh.instanceMatrix.needsUpdate = true;
+  contactGeometry.attributes.position.needsUpdate = true;
   for (let i = 0; i < overlayClashes.length; i++) {
     const site = overlayClashes[i];
     site.visible = false;
@@ -1349,49 +1387,6 @@ function sendPendingScore(lane) {
   (lane === 'fast' ? liveAnalysis : analysis).postMessage(scorePending[lane]);
   scorePending[lane] = null;
 }
-function chooseContactLines(pairs) {
-  const previous = new Set(overlayLines.map(line => line.key));
-  const contactPairs = pairs.filter(pair => pair.lines?.length);
-  const pairBudget = Math.min(64, Math.max(1, Math.floor(CONTACT_LIMIT / (contactPairs.length || 1))));
-  const lineKey = line => `${line.aGroup}|${line.bGroup}|${line.aKey ?? line.aResidue}|` +
-    `${line.bKey ?? line.bResidue}|${line.kind}`;
-  const lines = [];
-  for (const pair of contactPairs) {
-    if (lines.length >= CONTACT_LIMIT) break;
-    if (pair.lines.length <= pairBudget) {
-      lines.push(...pair.lines.map(line => ({ ...line, key: lineKey(line) })));
-      continue;
-    }
-    const pairLines = [];
-    const ranked = pair.lines.map(line => ({ ...line, key: lineKey(line) }))
-      .sort((a, b) => a.d2 - b.d2 - 0.5 * (Number(previous.has(a.key)) - Number(previous.has(b.key))));
-    const byKind = new Map(contactKinds.map(kind => [kind, []]));
-    for (const line of ranked) {
-      const bucket = byKind.get(line.kind);
-      if (bucket) bucket.push(line);
-    }
-    for (const kind of contactKinds) {
-      const ordered = byKind.get(kind);
-      let added = 0;
-      for (const spacing of [3, 0]) for (const line of ordered) {
-        if (added >= contactKindLimits[kind] || pairLines.length >= pairBudget) break;
-        if (pairLines.includes(line)) continue;
-        const midpoint = line.a.map((value, i) => (value + line.b[i]) / 2);
-        if (spacing && pairLines.some(other => other.a.reduce((sum, value, i) =>
-          sum + (midpoint[i] - (value + other.b[i]) / 2) ** 2, 0) < spacing ** 2)) continue;
-        pairLines.push(line);
-        added++;
-      }
-      if (pairLines.length >= pairBudget) break;
-    }
-    for (const line of ranked) {
-      if (pairLines.length >= pairBudget) break;
-      if (!pairLines.includes(line)) pairLines.push(line);
-    }
-    lines.push(...pairLines.slice(0, CONTACT_LIMIT - lines.length));
-  }
-  return lines;
-}
 function chooseClashSites(pairs) {
   const sites = pairs.flatMap(pair => pair.clashSites || []).sort((a, b) => b.overlap - a.overlap);
   if (sites.length <= CLASH_LIMIT) return sites.map(site => ({ ...site,
@@ -1405,10 +1400,9 @@ function chooseClashSites(pairs) {
   }
   return chosen;
 }
-function markText(total, shown, noun) {
+function markText(total, noun) {
   const label = total === 1 ? noun : noun === 'clash' ? 'clashes' : 'contacts';
-  return `${total} ${label}` +
-    (shown < total ? ` (${shown} shown)` : '');
+  return `${total} ${label}`;
 }
 function refreshLigandRows(pairs = displayedPairs) {
   const visible = visibleGroups();
@@ -1419,9 +1413,7 @@ function refreshLigandRows(pairs = displayedPairs) {
       (pair.a === group.id || pair.b === group.id));
     const contacts = related.reduce((total, pair) => total + pair.contacts, 0);
     const clashes = related.reduce((total, pair) => total + pair.clashes, 0);
-    const shownContacts = related.reduce((total, pair) => total + (displayedMarkCounts.get(`${pair.a}|${pair.b}`)?.contacts || 0), 0);
-    const shownClashes = related.reduce((total, pair) => total + (displayedMarkCounts.get(`${pair.a}|${pair.b}`)?.clashes || 0), 0);
-    group.ligandValues.textContent = `${markText(contacts, shownContacts, 'contact')} · ${markText(clashes, shownClashes, 'clash')}`;
+    group.ligandValues.textContent = `${markText(contacts, 'contact')} · ${markText(clashes, 'clash')}`;
     group.optimizeButton.textContent = optimizationPending && optimizingKey === `ligand:${group.id}` ? 'Optimizing…' : 'Optimize';
     group.optimizeButton.dataset.tooltip = visible.length > 1 ?
       'Optimize · Refine ligand pose against visible objects' : 'Optimize · Relax ligand geometry';
@@ -1440,14 +1432,8 @@ function renderInterfaces(pairs) {
   ppiCards.clear();
   if (hoveredPpi && !proteinPairs.some(pair => ppiKey(pair.a, pair.b) === hoveredPpi.key))
     hoverPpi(null, null, null);
-  const lines = chooseContactLines(activePairs);
+  const lines = activePairs.flatMap(pair => pair.lines || []);
   const sites = chooseClashSites(activePairs);
-  displayedMarkCounts = new Map();
-  for (const [items, kind] of [[lines, 'contacts'], [sites, 'clashes']]) for (const item of items) {
-    const key = `${item.aGroup}|${item.bGroup}`;
-    if (!displayedMarkCounts.has(key)) displayedMarkCounts.set(key, { contacts: 0, clashes: 0 });
-    displayedMarkCounts.get(key)[kind]++;
-  }
   refreshLigandRows(activePairs);
   for (const pair of proteinPairs) {
     const a = groupById.get(pair.a);
@@ -1465,9 +1451,8 @@ function renderInterfaces(pairs) {
     title.textContent = `${groupLabel(a)} | ${groupLabel(b)}`;
     title.title = title.textContent;
     const values = document.createElement('span');
-    const shown = displayedMarkCounts.get(`${pair.a}|${pair.b}`) || { contacts: 0, clashes: 0 };
-    values.textContent = `${markText(pair.contacts, shown.contacts, 'contact')} · ${markText(pair.clashes, shown.clashes, 'clash')}`;
-    values.title = 'Typed residue contacts and clash sites; dense interfaces show representative marks';
+    values.textContent = `${markText(pair.contacts, 'contact')} · ${markText(pair.clashes, 'clash')}`;
+    values.title = 'All typed contacts are drawn; dense clashes show representative X marks';
     const header = document.createElement('div');
     header.className = 'interface-head';
     const button = document.createElement('button');
@@ -1501,7 +1486,7 @@ function renderInterfaces(pairs) {
     const groupA = groupById.get(line.aGroup), groupB = groupById.get(line.bGroup);
     const inverseA = inverseById.get(line.aGroup), inverseB = inverseById.get(line.bGroup);
     if (!groupA || !groupB || !inverseA || !inverseB) return [];
-    return [{ groupA, groupB, key: line.key, kind: line.kind, aResidue: line.aResidue, bResidue: line.bResidue,
+    return [{ groupA, groupB, kind: line.kind, aResidue: line.aResidue, bResidue: line.bResidue,
       localA: new Vector3(...line.a).applyMatrix4(inverseA),
       localB: new Vector3(...line.b).applyMatrix4(inverseB) }];
   });
@@ -1526,9 +1511,16 @@ function renderInterfaces(pairs) {
     $('clash-markers').append(marker);
     clashMarkers.push(marker);
   }
-  for (let i = 0; i < overlayLines.length; i++) contactMesh.setColorAt(i, new Color(contactColors[overlayLines[i].kind]));
-  contactMesh.count = overlayLines.length;
-  if (contactMesh.instanceColor) contactMesh.instanceColor.needsUpdate = true;
+  let markCount = 0;
+  for (const line of overlayLines) {
+    line.markStart = markCount;
+    line.parts = contactStyles[line.kind].parts;
+    markCount += line.parts.length;
+  }
+  sizeContactGeometry(markCount);
+  contactMesh.material.opacity = overlayLines.length > 700 ? 0.36 : overlayLines.length > 250 ? 0.52 : 0.72;
+  for (const line of overlayLines) setContactColor(line, new Color(contactColors[line.kind]));
+  contactGeometry.attributes.color.needsUpdate = true;
   const residuesByGroup = new Map();
   for (const line of [...overlayLines, ...overlayClashes]) {
     for (const [group, residue] of [[line.groupA, line.aResidue], [line.groupB, line.bResidue]]) {
@@ -1759,7 +1751,7 @@ function renderGroups() {
       const details = document.createElement('div');
       details.className = 'group-ligand-info';
       const values = document.createElement('span');
-      values.title = 'Typed contacts and clash sites with visible objects; dense interfaces show representative marks';
+      values.title = 'All typed contacts are drawn; dense clashes show representative X marks';
       const button = document.createElement('button');
       button.className = 'pair-optimize';
       button.dataset.tooltip = 'Optimize ligand';
@@ -1920,7 +1912,8 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
   setTimeout(() => {
     for (const group of added) if (group.type === 'protein' && groups.includes(group)) {
       group.component.addRepresentation('surface', {
-        sele: 'not _H', color: '#aebac3', opacity: 0.34, opaqueBack: false, depthWrite: false,
+        sele: 'not _H', color: '#b6c4cf', opacity: 0.52, side: 'front', roughness: 0.85,
+        depthWrite: false,
         surfaceType: 'ms', scaleFactor: 0.75, smooth: 1, useWorker: true, disablePicking: true
       });
     }

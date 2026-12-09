@@ -88,14 +88,8 @@ button:disabled:hover { background: white; }
 .interface strong { color: #28455a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .interface span { color: #536d7e; }
 .legend { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 9px; color: #607586; font-size: 10px; }
-.legend span::before { content: ''; display: inline-block; width: 13px; height: 2px; margin: 0 5px 3px 0; border-radius: 1px; background: #78909c; }
-.legend .hydrophobic::before { background: #df9e40; }
-.legend .hbond::before { background: #32a8cf; }
-.legend .salt::before { background: #a76cc5; }
-.legend .pi-stack::before { background: #508cda; }
-.legend .cation-pi::before { background: #b36dbb; }
-.legend .polar::before { background: #66b5a4; }
-.legend .metal::before { background: #6a83a8; }
+.legend span { display: inline-flex; align-items: center; }
+.legend svg { width: 24px; height: 10px; margin-right: 3px; fill: none; stroke-width: 2; stroke-linecap: round; }
 .legend .clash::before { content: '×'; width: 11px; height: 13px; margin: 0 5px 0 0; background: none; color: #e52b67; font-size: 16px; font-weight: 700; line-height: 11px; text-align: center; }
 .distance-toggle { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: #536d7e; cursor: pointer; }
 .distance-toggle input { margin: 0; accent-color: #527d9d; }

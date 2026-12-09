@@ -1,4 +1,4 @@
-import { sp2Centers } from './ligand-geometry.js';
+import { aromaticCycles, sp2Centers } from './ligand-geometry.js';
 
 const radii = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
 const radius = element => radii[element] || 1.7;
@@ -20,7 +20,8 @@ function environmentGrid(atoms) {
 
 function ligandGeometry(atoms, bonds, origin) {
   const count = atoms.length, adjacency = Array.from({ length: count }, () => []);
-  const sp2 = sp2Centers(atoms, bonds);
+  const aromatic = aromaticCycles(atoms, bonds);
+  const sp2 = sp2Centers(atoms, bonds, aromatic);
   const constraints = [], constrained = new Set();
   function keep(i, j, strength) {
     if (i > j) [i, j] = [j, i];
@@ -52,7 +53,7 @@ function ligandGeometry(atoms, bonds, origin) {
         if (!seen.has(next)) { seen.add(next); queue.push([...path, next]); }
       }
     }
-    if (ring) for (let a = 0; a < ring.length; a++) for (let b = a + 1; b < ring.length; b++) keep(ring[a], ring[b], 12);
+    if (ring) for (let a = 0; a < ring.length; a++) for (let b = a + 1; b < ring.length; b++) keep(ring[a], ring[b], 60);
   }
   const internal = [];
   for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) {
@@ -66,7 +67,11 @@ function ligandGeometry(atoms, bonds, origin) {
     const volume = signedVolume(origin, center, a, b, c);
     return Math.abs(volume) > 0.5 ? [{ center, a, b, c, volume }] : [];
   });
-  return { constraints, internal, stereo };
+  const planar = adjacency.flatMap((neighbors, center) =>
+    sp2.has(center) && neighbors.length >= 3 ? [{ center, a: neighbors[0], b: neighbors[1], c: neighbors[2] }] : []);
+  for (const ring of aromatic) for (const c of ring.slice(3))
+    planar.push({ center: ring[0], a: ring[1], b: ring[2], c });
+  return { constraints, internal, stereo, planar };
 }
 
 function signedVolume(xyz, center, a, b, c) {
@@ -81,10 +86,11 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
   const ligandOnly = targetType === 'ligand' || targetType === 'mixed' &&
     environment.every(atom => atom.groupType === 'ligand');
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
-  const { constraints, internal, stereo } = ligandGeometry(atoms, bonds, origin);
+  const { constraints, internal, stereo, planar } = ligandGeometry(atoms, bonds, origin);
+  const volumeTerms = [...stereo, ...planar];
   const grid = environmentGrid(environment);
   const tether = ligandOnly ? 0.06 : 0.12;
-  const contactStrength = ligandOnly ? 0.5 : 0.09;
+  const contactStrength = ligandOnly ? 0.5 : 0.35;
   const nearby = [];
   function validGeometry(coords) {
     return constraints.every(item => Math.abs(distance(coords, item.i, item.j) - item.length) <=
@@ -107,17 +113,18 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
     }
     for (const item of constraints) pair(item.i, item.j, item.length, item.strength);
     for (const item of internal) pair(item.i, item.j, item.minimum, 4, true);
-    for (const item of stereo) {
+    for (const item of volumeTerms) {
       const { center, a, b, c, volume } = item;
       const current = signedVolume(xyz, center, a, b, c);
-      if (current / volume >= 0.7) continue;
-      const delta = current - 0.7 * volume;
-      energy += 10 * delta * delta;
+      if (volume && current / volume >= 0.7) continue;
+      const delta = current - (volume ? 0.7 * volume : 0);
+      const strength = volume ? 10 : 100;
+      energy += strength * delta * delta;
       if (!gradient) continue;
       const ax = xyz[3 * a] - xyz[3 * center], ay = xyz[3 * a + 1] - xyz[3 * center + 1], az = xyz[3 * a + 2] - xyz[3 * center + 2];
       const bx = xyz[3 * b] - xyz[3 * center], by = xyz[3 * b + 1] - xyz[3 * center + 1], bz = xyz[3 * b + 2] - xyz[3 * center + 2];
       const cx = xyz[3 * c] - xyz[3 * center], cy = xyz[3 * c + 1] - xyz[3 * center + 1], cz = xyz[3 * c + 2] - xyz[3 * center + 2];
-      const scale = 20 * delta;
+      const scale = 2 * strength * delta;
       const da = [by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx];
       const db = [cy * az - cz * ay, cz * ax - cx * az, cx * ay - cy * ax];
       const dc = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
@@ -174,23 +181,62 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
   }
   let xyz = origin.slice(), state = evaluate(xyz, true);
   const before = state.clashes, initialEnergy = state.energy;
-  for (let iteration = 0; iteration < (ligandOnly ? 80 : 16); iteration++) {
-    let force = 0;
-    for (const value of state.gradient) force = Math.max(force, Math.abs(value));
-    if (force < 1e-3) break;
-    let step = Math.min(0.08, 0.16 / force), next = null, candidate;
-    for (let attempt = 0; attempt < 10; attempt++, step *= 0.5) {
-      candidate = xyz.map((value, i) => value - step * state.gradient[i]);
-      next = evaluate(candidate);
-      if (next.energy < state.energy - 1e-8) break;
-      next = null;
+  // A small L-BFGS history converges despite stiff bond and angle restraints.
+  const history = [];
+  function minimize(iterations = 64) {
+    for (let iteration = 0; iteration < iterations; iteration++) {
+      if (Math.max(...state.gradient.map(Math.abs)) < 1e-3) break;
+      const direction = state.gradient.slice(), coefficients = [];
+      for (let i = history.length - 1; i >= 0; i--) {
+        const { s, y, inverse } = history[i];
+        const coefficient = inverse * direction.reduce((sum, value, axis) => sum + s[axis] * value, 0);
+        coefficients[i] = coefficient;
+        for (let axis = 0; axis < direction.length; axis++) direction[axis] -= coefficient * y[axis];
+      }
+      if (history.length) {
+        const { s, y } = history.at(-1);
+        const sy = s.reduce((sum, value, axis) => sum + value * y[axis], 0);
+        const yy = y.reduce((sum, value) => sum + value * value, 0);
+        const scale = sy / yy;
+        for (let axis = 0; axis < direction.length; axis++) direction[axis] *= scale;
+      }
+      for (let i = 0; i < history.length; i++) {
+        const { s, y, inverse } = history[i];
+        const coefficient = inverse * direction.reduce((sum, value, axis) => sum + y[axis] * value, 0);
+        for (let axis = 0; axis < direction.length; axis++)
+          direction[axis] += s[axis] * (coefficients[i] - coefficient);
+      }
+      for (let axis = 0; axis < direction.length; axis++) direction[axis] = -direction[axis];
+      let slope = direction.reduce((sum, value, axis) => sum + value * state.gradient[axis], 0);
+      if (slope >= 0) {
+        history.length = 0;
+        for (let axis = 0; axis < direction.length; axis++) direction[axis] = -state.gradient[axis];
+        slope = -state.gradient.reduce((sum, value) => sum + value * value, 0);
+      }
+      let step = Math.min(1, 0.5 / Math.max(...direction.map(Math.abs)));
+      let candidate, next;
+      for (let attempt = 0; attempt < 12; attempt++, step *= 0.5) {
+        candidate = xyz.map((value, axis) => value + step * direction[axis]);
+        next = evaluate(candidate);
+        if (next.energy <= state.energy + 1e-4 * step * slope) break;
+        next = null;
+      }
+      if (!next) break;
+      const old = state;
+      const previous = xyz;
+      xyz = candidate;
+      state = evaluate(xyz, true);
+      const s = xyz.map((value, axis) => value - previous[axis]);
+      const y = state.gradient.map((value, axis) => value - old.gradient[axis]);
+      const sy = s.reduce((sum, value, axis) => sum + value * y[axis], 0);
+      if (sy > 1e-10) {
+        history.push({ s, y, inverse: 1 / sy });
+        if (history.length > 5) history.shift();
+      }
+      if (old.energy - state.energy < 1e-7) break;
     }
-    if (!next) break;
-    const improvement = state.energy - next.energy;
-    xyz = candidate;
-    state = evaluate(xyz, true);
-    if (improvement < (ligandOnly ? 1e-7 : 1e-5)) break;
   }
+  minimize();
   if (state.clashes || !validGeometry(xyz)) {
     function shiftedScore(base, shift, countContacts = false) {
       let clashes = 0;
@@ -243,7 +289,11 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
     }
     if (clear) {
       xyz = clear.base.map((value, index) => value + clear.shift[index % 3]);
-      state = evaluate(xyz);
+      state = evaluate(xyz, true);
+      const clearPose = xyz.slice(), clearState = state;
+      history.length = 0;
+      minimize(32);
+      if (state.clashes > 0) { xyz = clearPose; state = clearState; }
     }
   }
   if (state.clashes > before || state.clashes === before && state.energy >= initialEnergy - 0.001) return null;
