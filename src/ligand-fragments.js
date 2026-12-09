@@ -6,6 +6,45 @@ const xyz = atom => [atom.x, atom.y, atom.z];
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = a => a.map(value => value / Math.max(1e-8, Math.hypot(...a)));
+export const PEG_MAX_UNITS = 8;
+const pegStartsAtCarbon = element => ['O', 'N', 'S'].includes(element);
+export function pegUnitsForDistance(distance, anchorElement = 'O') {
+  const firstBond = pegStartsAtCarbon(anchorElement) ? 0 : 1.2;
+  return Math.min(PEG_MAX_UNITS, Math.max(1, Math.round((distance - firstBond) / 3.5)));
+}
+export function pegFragment(atoms, bonds, anchor, preferred, repeats, preferredSide = null) {
+  if (!atoms[anchor] || !Number.isInteger(repeats) || repeats < 1 || repeats > PEG_MAX_UNITS) return null;
+  const result = { atoms: atoms.map(atom => ({ ...atom })), bonds: bonds.map(bond => [...bond]) };
+  const axis = unit(preferred || [1, 0, 0]);
+  const reference = Math.abs(axis[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+  const sideAlongAxis = preferredSide?.reduce((sum, value, i) => sum + value * axis[i], 0);
+  const projectedSide = preferredSide?.map((value, i) => value - axis[i] * sideAlongAxis);
+  const side = projectedSide && Math.hypot(...projectedSide) > 1e-4 ?
+    unit(projectedSide) : unit(cross(axis, reference));
+  const sequence = [
+    ...(pegStartsAtCarbon(atoms[anchor].element) ? [] : ['O']),
+    ...Array.from({ length: repeats }, () => ['C', 'C', 'O']).flat()
+  ];
+  const covalent = { C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
+  let parent = anchor, previousAngle = 35 * Math.PI / 180;
+  for (let i = 0; i < sequence.length; i++) {
+    const element = sequence[i];
+    if (!canGrow(result.atoms, result.bonds, parent, 1, element)) return null;
+    const angle = i ? (result.atoms[parent].element === 'O' ? 75.5 : 70.5) * Math.PI / 180 - previousAngle : previousAngle;
+    const length = (covalent[result.atoms[parent].element] || 0.77) + covalent[element];
+    const start = result.atoms[parent], sign = i % 2 ? -1 : 1;
+    const next = { element,
+      x: start.x + length * (axis[0] * Math.cos(angle) + side[0] * sign * Math.sin(angle)),
+      y: start.y + length * (axis[1] * Math.cos(angle) + side[1] * sign * Math.sin(angle)),
+      z: start.z + length * (axis[2] * Math.cos(angle) + side[2] * sign * Math.sin(angle)) };
+    const index = result.atoms.length;
+    result.atoms.push(next);
+    result.bonds.push([parent, index, 1]);
+    parent = index;
+    previousAngle = angle;
+  }
+  return result;
+}
 export const ringTemplates = {
   phenyl: { elements: ['C', 'C', 'C', 'C', 'C', 'C'], doubles: [1, 3, 5], side: 1.4 },
   pyridine: { elements: ['C', 'C', 'C', 'N', 'C', 'C'], doubles: [1, 3, 5], side: 1.4 },
@@ -44,8 +83,11 @@ export function standaloneBond(center, right, up, environment = [], preferred = 
   return { atoms: best.atoms, bonds: [[0, 1, 1]] };
 }
 
-export function standaloneFragment(kind, center, right, up, environment = [], preferred = null) {
+export function standaloneFragment(kind, center, right, up, environment = [], preferred = null, repeats = 1, pegSide = null) {
   if (kind === 'bond') return standaloneBond(center, right, up, environment, preferred);
+  if (kind === 'peg') return pegFragment([
+    { x: center[0], y: center[1], z: center[2], element: 'O' }
+  ], [], 0, preferred || right, repeats, pegSide || up);
   if (ringTemplates[kind]) return standaloneRing(kind, center, right, up, environment);
   const root = { x: center[0], y: center[1], z: center[2],
     element: kind === 'methoxy' ? 'O' : kind === 'cf3' || kind === 'cooh' ||
@@ -203,7 +245,8 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
     bonds: [...bonds.map(bond => [...bond]), ...best.orders.map((order, i) => [path[i], path[i + 1], order])] };
 }
 
-export function buildFragment(atoms, bonds, anchor, kind, environment = [], preferred = null, replaceRoot = false) {
+export function buildFragment(atoms, bonds, anchor, kind, environment = [], preferred = null, replaceRoot = false, repeats = 1, pegSide = null) {
+  if (kind === 'peg') return pegFragment(atoms, bonds, anchor, preferred, repeats, pegSide);
   const nextAtoms = atoms.map(atom => ({ ...atom })), nextBonds = bonds.map(bond => [...bond]);
   const rootElement = kind === 'methoxy' ? 'O' : 'C';
   if (replaceRoot) {

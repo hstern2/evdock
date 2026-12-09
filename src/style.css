@@ -24,7 +24,7 @@ button:disabled:hover { background: white; }
 .group-rename { flex: 1; min-width: 0; height: 24px; padding: 2px 4px; border: 1px solid #7ba7c0; border-radius: 3px; font: inherit; }
 .group-icon { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
 .group-icon svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.group-visibility:hover, .group-visibility:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
+.group-visibility:hover, .group-visibility:focus-visible, .group-export:hover, .group-export:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
 .group-delete:hover, .group-delete:focus-visible { background: #fde9e6; color: #b74337; outline: none; }
 .badge { width: 16px; height: 16px; flex: none; padding: 0; border: 0; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
 .badge:hover, .badge:focus-visible { background: #315d7e; }
@@ -48,6 +48,7 @@ button:disabled:hover { background: white; }
 .edit-toolbar button { font-size: 11px; }
 .edit-toolbar .element-tools button { display: grid; place-items: center; width: 32px; height: 32px; min-width: 0; padding: 2px; }
 .edit-toolbar button svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#peg-tool svg .oxygen { fill: #d72222; stroke: none; font: bold 9px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .edit-toolbar button svg text { fill: #21618a; stroke: white; stroke-width: 3px; paint-order: stroke fill; font: bold 7px Arial, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .edit-toolbar button svg text.atom-c { fill: #414b53; }
 .edit-toolbar button svg text.atom-n { fill: #3050e8; }
@@ -70,6 +71,9 @@ button:disabled:hover { background: white; }
 #edit-atom-preview[hidden], #edit-bond-preview[hidden] { display: none; }
 #draw-preview { position: absolute; height: 2px; background: #d77818; transform-origin: left center; pointer-events: none; box-shadow: 0 0 2px white; }
 #draw-preview::after { content: ''; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #d77818; border-radius: 50%; background: white; }
+#draw-preview[data-peg^="PEG"] { height: 0; background: none; box-shadow: none; transform: none !important; }
+#draw-preview[data-peg^="PEG"]::after { display: none; }
+#draw-preview[data-peg^="PEG"]::before { content: attr(data-peg); position: absolute; left: 0; top: 0; padding: 1px 3px; border-radius: 3px; background: white; color: #885018; font-size: 11px; font-weight: 600; white-space: nowrap; }
 #draw-preview[hidden] { display: none; }
 #lasso-layer { position: absolute; inset: 0; z-index: 5; cursor: crosshair; touch-action: none; }
 #lasso-layer[hidden] { display: none; }

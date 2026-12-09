@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFragment, fuseRing, standaloneBond, standaloneFragment, standaloneRing } from '../src/ligand-fragments.js';
+import { buildFragment, fuseRing, pegFragment, pegUnitsForDistance, standaloneBond, standaloneFragment, standaloneRing } from '../src/ligand-fragments.js';
 import { matchRingBondOrder } from '../src/ligand-edit.js';
 
 const carbon = { x: 0, y: 0, z: 0, element: 'C' };
@@ -19,6 +19,38 @@ test('common groups attach with the expected atoms and bonds', () => {
   }
   assert.equal(buildFragment([{ ...carbon, element: 'F' }, { ...carbon, x: 1.4 }],
     [[0, 1, 1]], 0, 'phenyl'), null);
+});
+
+test('PEG drag grows ethylene glycol units with a terminal oxygen', () => {
+  for (const repeats of [1, 3, 6, 8]) {
+    const result = buildFragment([carbon], [], 0, 'peg', [], [1, 0, 0], false, repeats);
+    assert.ok(result);
+    assert.equal(result.atoms.length, 2 + 3 * repeats);
+    assert.equal(result.bonds.length, result.atoms.length - 1);
+    assert.equal(result.atoms.at(-1).element, 'O');
+    assert.deepEqual(result.atoms.slice(1).map(atom => atom.element),
+      ['O', ...Array.from({ length: repeats }, () => ['C', 'C', 'O']).flat()]);
+    assert.ok(result.bonds.every(([a, b, order]) => b === a + 1 && order === 1));
+  }
+  const oxygen = buildFragment([{ ...carbon, element: 'O' }], [], 0, 'peg', [], [1, 0, 0]);
+  assert.deepEqual(oxygen.atoms.map(atom => atom.element), ['O', 'C', 'C', 'O']);
+  assert.equal(pegUnitsForDistance(3.5), 1);
+  assert.equal(pegUnitsForDistance(10.5), 3);
+  assert.equal(pegUnitsForDistance(28), 8);
+  assert.equal(pegUnitsForDistance(100), 8);
+  const standalone = standaloneFragment('peg', [4, 2, 0], [1, 0, 0], [0, 1, 0], [], null, 2);
+  assert.equal(standalone.atoms.length, 7);
+  assert.deepEqual([standalone.atoms[0].x, standalone.atoms[0].y, standalone.atoms[0].z], [4, 2, 0]);
+  assert.equal(buildFragment([carbon, ...[1, 2, 3, 4].map(x => ({ ...carbon, x }))],
+    [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]], 0, 'peg'), null);
+});
+
+test('PEG preview stays zigzag in the requested view plane', () => {
+  const result = pegFragment([{ ...carbon, element: 'O' }], [], 0, [1, 0, 0], 3, [0, 1, 0]);
+  const steps = result.atoms.slice(1).map((atom, i) => atom.y - result.atoms[i].y);
+  assert.ok(steps.every(step => Math.abs(step) > 0.3));
+  assert.ok(steps.every((step, i) => i === 0 || step * steps[i - 1] < 0));
+  assert.ok(result.atoms.every(atom => Math.abs(atom.z) < 1e-8));
 });
 
 test('heteroaromatic ring templates have normal valence and closed geometry', () => {

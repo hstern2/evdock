@@ -22,7 +22,9 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | Bond tool | Click a bond to cycle through allowed orders or an atom to add carbon. Click or drag in empty canvas to place ethane. |
 | Draw or connect | Drag from an atom into empty space to add the chosen atom or ring. Drag to another atom to bond, close a ring, or join molecules. |
 | Add rings | Choose a ring pictogram; drag from an atom to attach it, click a bond to fuse it, or click empty canvas to place it separately. |
+| Add PEG | Choose PEG and drag from an atom or empty space. The live preview counts 1–8 units from the drag length. Click empty space for one unit; the chain ends in oxygen. |
 | Erase | Choose the eraser; click a highlighted atom or bond to remove it. This can split a molecule into separate pieces. |
+| Export molecule | Click the export icon beside a molecule to download its current structure as SDF. |
 | Inspect / refine | Contacts and clashes update as structures move. Ligand counts and **Optimize** appear in the object list. The lower list shows only protein pairs, with **Optimize**, estimated PRODIGY ΔG, and buried surface area. Hover a protein pair in either the list or the 3D contact display to highlight it in both places. |
 
 New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Aromatic rings and sp² centers stay planar. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. PDB ligands show their source, residue code, chain, and residue number; drawn molecules use molecule 1, molecule 2, etc. Deleted molecule numbers are reused. Double-click a name to rename it. Show/hide, delete, undo/redo, and Fit view are in the left pane.
@@ -62,6 +64,7 @@ Open the URL printed by Streamlit. Run `npm run build` again after changing the 
 | B | Bond |
 | E | Eraser |
 | C, N, O, S, F, P, I | Choose that atom tool |
+| Delete or Backspace | Delete selected objects |
 | Ctrl/⌘ Z | Undo |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo |
 | Home or Ctrl/⌘ Home in viewer | Fit view |

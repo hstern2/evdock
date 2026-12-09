@@ -426,13 +426,15 @@ self.onmessage = event => {
     const environment = editEnvironment(message, [message.atoms[message.anchor]]);
     const result = message.fuseBond ? fuseRing(message.atoms, message.bonds, ...message.fuseBond,
       message.fragment, environment) : buildFragment(message.atoms, message.bonds, message.anchor,
-      message.fragment, environment, message.preferred, message.replaceRoot);
+      message.fragment, environment, message.preferred, message.replaceRoot, message.repeats,
+      message.pegSide);
     if (result) {
       const template = ringTemplates[message.fragment];
       const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length,
         start: message.atoms.length, fused: !!message.fuseBond,
         a: message.fuseBond?.[0], b: message.fuseBond?.[1] };
-      result.atoms = relaxAddedGeometry(result.atoms, result.bonds, message.atoms.length, environment, ring);
+      result.atoms = relaxAddedGeometry(result.atoms, result.bonds, message.atoms.length,
+        environment, ring, message.fragment === 'peg' ? 96 : 180);
     }
     self.postMessage({ type: 'addFragment', revision: message.revision, id: message.id, result });
   }
@@ -447,11 +449,12 @@ self.onmessage = event => {
   if (message.type === 'placeFragment') {
     const environment = editEnvironment(message, [{ x: message.center[0], y: message.center[1], z: message.center[2] }]);
     const result = standaloneFragment(message.kind, message.center, message.right, message.up,
-      environment, message.preferred);
+      environment, message.preferred, message.repeats, message.pegSide);
     if (result?.bonds.length) {
       const template = ringTemplates[message.kind];
       const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length, start: 0 };
-      result.atoms = relaxAddedGeometry(result.atoms, result.bonds, 0, environment, ring);
+      result.atoms = relaxAddedGeometry(result.atoms, result.bonds, 0, environment, ring,
+        message.kind === 'peg' ? 96 : 180);
     }
     self.postMessage({ type: message.type, revision: message.revision, result });
   }

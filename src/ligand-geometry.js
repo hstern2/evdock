@@ -158,7 +158,7 @@ export function planarizeSp2Geometry(atoms, bonds) {
   return result;
 }
 
-export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], ring = null) {
+export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], ring = null, maxIterations = 180) {
   if (!atoms?.length || fixedCount >= atoms.length &&
       !Number.isInteger(ring?.editedAtom) && !ring?.editedAtoms?.length) return atoms;
   const count = atoms.length;
@@ -353,7 +353,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   }
   const gradient = new Float64Array(coords.length);
   let energy = evaluate(coords, gradient);
-  for (let iteration = 0; iteration < 180; iteration++) {
+  for (let iteration = 0; iteration < maxIterations; iteration++) {
     let force = 0;
     for (const atom of moving) for (let axis = 0; axis < 3; axis++)
       force = Math.max(force, Math.abs(gradient[3 * atom + axis]));

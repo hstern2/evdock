@@ -32,6 +32,32 @@ test('worker grows ethane from a single carbon', () => {
   assert.ok(Math.abs(distance(...result.positions) - 1.54) < 0.03);
 });
 
+test('worker builds and relaxes a dragged PEG linker', () => {
+  const result = send({ type: 'addFragment', atoms: [
+    { x: 0, y: 0, z: 0, element: 'O' }
+  ], bonds: [], anchor: 0, fragment: 'peg', repeats: 3, preferred: [1, 0, 0],
+  pegSide: [0, 1, 0] }).result;
+  assert.ok(result);
+  assert.equal(result.atoms.length, 10);
+  assert.equal(result.bonds.length, 9);
+  assert.equal(result.atoms.at(-1).element, 'O');
+  assert.ok(result.atoms.every(atom => Math.abs(atom.z) < 1e-6));
+  for (const [a, b] of result.bonds)
+    assert.ok(Math.abs(distance([result.atoms[a].x, result.atoms[a].y, result.atoms[a].z],
+      [result.atoms[b].x, result.atoms[b].y, result.atoms[b].z]) -
+      (result.atoms[a].element === 'C' && result.atoms[b].element === 'C' ? 1.54 : 1.43)) < 0.12);
+});
+
+test('PEG tool can start a molecule in empty space', () => {
+  const result = send({ type: 'placeFragment', kind: 'peg', repeats: 2,
+    center: [4, 2, 0], right: [1, 0, 0], up: [0, 1, 0], preferred: [1, 0, 0] }).result;
+  assert.ok(result);
+  assert.equal(result.atoms.length, 7);
+  assert.equal(result.bonds.length, 6);
+  assert.equal(result.atoms[0].element, 'O');
+  assert.equal(result.atoms.at(-1).element, 'O');
+});
+
 test('worker optimizes a single drawn oxygen against another ligand', () => {
   send({ type: 'add', fastOnly: true, group: { id: 940, type: 'ligand', atoms: [
     { x: 0, y: 0, z: 0, element: 'O', residue: 'HOH' }

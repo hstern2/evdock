@@ -1,11 +1,11 @@
 import * as NGL from 'ngl';
-import { Vector3, Quaternion, CylinderGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color,
+import { Vector3, Quaternion, CylinderGeometry, SphereGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color,
   DynamicDrawUsage } from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeBondComponents } from './ligand-edit.js';
-import { ringTemplates } from './ligand-fragments.js';
+import { PEG_MAX_UNITS, pegFragment, pegUnitsForDistance, ringTemplates } from './ligand-fragments.js';
 import { isGroupHovered, nextSelection, nextMoleculeName } from './group-interaction.js';
 import { pointInPolygon } from './lasso.js';
 import { parsePdb } from './pdb.js';
@@ -36,6 +36,7 @@ document.getElementById('app').innerHTML = [
   ...atomTools.map(element => `<button data-element="${element}" title="Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
   '</div><div class="element-tools ring-tools">',
   ...Object.entries(ringLabels).map(([kind, label]) => `<button data-fragment="${kind}" data-kind="ring" title="${label} · Drag from atom to attach; click bond to fuse; click space to place">${label}</button>`),
+  '<button id="peg-tool" data-fragment="peg" title="PEG linker · Drag from atom or space; length sets 1–8 units; click space for one" aria-label="PEG linker"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M7 19 10 12 17 17 20 10"/><text class="oxygen" x="4" y="20">O</text><text class="oxygen" x="24" y="9">O</text></svg></button>',
   '</div></section>',
   '<section id="interface-section" hidden aria-label="Protein interfaces"><h2>INTERFACES</h2><div id="interfaces"></div></section>',
   '<section id="contact-controls" hidden>',
@@ -158,7 +159,7 @@ stage.viewer.renderer.domElement.addEventListener('click', event => {
   const target = editTarget(pick, x, y);
   const group = groups.find(item => item.component === pick?.component) || target?.group;
   if (group?.type !== 'ligand') {
-    if (editTool !== 'erase') void placeStandalone(x, y);
+    if (editTool !== 'erase' && (editTool !== 'peg' || !group)) void placeStandalone(x, y);
     return;
   }
   if (group?.type === 'ligand' && group !== editGroup) {
@@ -174,7 +175,7 @@ stage.viewer.renderer.domElement.addEventListener('click', event => {
       return;
     }
     if (target?.kind === 'bond') {
-      if (ringTemplates[editTool]) addRing(group, target.a, null, target.b);
+      if (ringTemplates[editTool]) addFragment(group, target.a, null, target.b);
       else if (editTool === 'bond') void setLigandBondOrder(group, target.a, target.b);
       return;
     }
@@ -245,6 +246,15 @@ contactMesh.frustumCulled = false;
 contactMesh.material.resolution.set(stage.viewer.renderer.domElement.width,
   stage.viewer.renderer.domElement.height);
 stage.viewer.translationGroup.add(contactMesh);
+const pegPreviewAtoms = new InstancedMesh(new SphereGeometry(0.2, 8, 6),
+  new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthTest: false,
+    depthWrite: false }), 3 * PEG_MAX_UNITS + 2);
+const pegPreviewBonds = new InstancedMesh(new CylinderGeometry(0.07, 0.07, 1, 6),
+  new MeshBasicMaterial({ color: '#61707a', transparent: true, opacity: 0.75, depthTest: false,
+    depthWrite: false }), 3 * PEG_MAX_UNITS + 1);
+pegPreviewAtoms.count = pegPreviewBonds.count = 0;
+pegPreviewAtoms.frustumCulled = pegPreviewBonds.frustumCulled = false;
+stage.viewer.translationGroup.add(pegPreviewBonds, pegPreviewAtoms);
 const stickMesh = new InstancedMesh(new CylinderGeometry(0.10, 0.10, 1, 6),
   new MeshBasicMaterial({ transparent: true, opacity: 0.95, depthTest: true }), STICK_LIMIT);
 stickMesh.count = 0;
@@ -800,6 +810,25 @@ function ligandGraph(group) {
     center: [...group.center], transform: transform(group)
   };
 }
+function exportLigand(group) {
+  try {
+    const graph = ligandGraph(group);
+    const atoms = graph.atoms.map(atom => {
+      const point = world(group, atom);
+      return { ...atom, x: point.x, y: point.y, z: point.z };
+    });
+    const blob = new Blob([ligandSdf(atoms, graph.bonds, group.name)],
+      { type: 'chemical/x-mdl-sdfile' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${group.name.replace(/\.sdf$/i, '').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 80) || 'molecule'}.sdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (error) { status(error.message); }
+}
 function heavyGraph(graph) {
   const index = new Map(), atoms = [];
   const lines = [];
@@ -897,16 +926,20 @@ function startEditing(group) {
 function startDrawing(tool = 'C') {
   selectGroups([]);
   stopEditing(false);
+  if (!visibleGroups().length) {
+    stage.viewerControls.distance(22);
+    stage.viewer.camera.updateMatrixWorld();
+  }
   drawMode = true;
   colorGroup(hovered);
   editTool = tool;
   renderGroups();
   updateHistoryButtons();
 }
-function pointOnViewPlane(x, y) {
+function pointOnViewPlane(x, y, reference = null) {
   const viewer = stage.viewer;
-  const center = visibleGroups().reduce((sum, group) => sum.add(group.component.getCenter()), new Vector3());
-  if (visibleGroups().length) center.divideScalar(visibleGroups().length);
+  const center = reference || visibleGroups().reduce((sum, group) => sum.add(group.component.getCenter()), new Vector3());
+  if (!reference && visibleGroups().length) center.divideScalar(visibleGroups().length);
   const depth = center.clone().add(viewer.translationGroup.position)
     .applyMatrix4(viewer.rotationGroup.matrix).project(viewer.camera).z;
   return new Vector3(2 * x / $('viewport').clientWidth - 1,
@@ -914,12 +947,8 @@ function pointOnViewPlane(x, y) {
     .applyMatrix4(viewer.rotationGroup.matrix.clone().invert())
     .sub(viewer.translationGroup.position);
 }
-function placeStandalone(x, y, preferred = null) {
+function placeStandalone(x, y, preferred = null, repeats = 1, pegSide = null) {
   if ((!drawMode && !editGroup) || loadCount || optimizationPending) return;
-  if (!visibleGroups().length) {
-    stage.viewerControls.distance(10);
-    stage.viewer.camera.updateMatrixWorld();
-  }
   const point = pointOnViewPlane(x, y);
   const orientation = stage.viewerControls.rotation.clone().invert()
     .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
@@ -930,7 +959,7 @@ function placeStandalone(x, y, preferred = null) {
   const revision = ++analysisRevision;
   pendingPlacedFragment = { revision };
   updateHistoryButtons();
-  analysis.postMessage({ type: 'placeFragment', revision, kind: editTool,
+  analysis.postMessage({ type: 'placeFragment', revision, kind: editTool, repeats, pegSide,
     center: point.toArray(), right: right.toArray(), up: up.toArray(), preferred, id: null,
     transforms: visibleGroups().map(group => ({ id: group.id, matrix: group.component.matrix.toArray() })) });
 }
@@ -1249,8 +1278,10 @@ async function completeChangedAtom(data) {
   } catch (error) { status(error.message); }
   finally { optimizationPending = false; updateHistoryButtons(); }
 }
-function addRing(group, pickedIndex, preferred = null, fusedEnd = null, kind = editTool) {
-  if (optimizationPending || loadCount || gesture || group !== editGroup || !ringTemplates[kind]) return;
+function addFragment(group, pickedIndex, preferred = null, fusedEnd = null, kind = editTool,
+    repeats = 1, pegSide = null) {
+  if (optimizationPending || loadCount || gesture || group !== editGroup ||
+      !ringTemplates[kind] && kind !== 'peg') return;
   let before, heavy;
   try { before = ligandGraph(group); heavy = heavyGraph(before); }
   catch (error) { status(error.message); return; }
@@ -1258,7 +1289,7 @@ function addRing(group, pickedIndex, preferred = null, fusedEnd = null, kind = e
   const fuseBond = fusedEnd === null ? null : [anchor, heavy.index.get(fusedEnd)];
   if (anchor === undefined || fuseBond && fuseBond[1] === undefined ||
       !fuseBond && !canGrow(heavy.atoms, heavy.bonds, anchor, 1, 'C')) {
-    status(fuseBond ? 'Ring cannot fuse to this bond.' : 'Ring cannot attach to this atom.'); return;
+    status(fuseBond ? 'Ring cannot fuse to this bond.' : 'Fragment cannot attach to this atom.'); return;
   }
   const atoms = heavy.atoms.map(atom => {
     const point = world(group, atom);
@@ -1273,7 +1304,7 @@ function addRing(group, pickedIndex, preferred = null, fusedEnd = null, kind = e
   pendingFragment = { group, before, heavy, anchor, revision };
   updateHistoryButtons();
   analysis.postMessage({ type: 'addFragment', revision, id: group.id, atoms,
-    bonds: heavy.bonds, anchor, fragment: kind, preferred, fuseBond,
+    bonds: heavy.bonds, anchor, fragment: kind, preferred, fuseBond, repeats, pegSide,
     transforms: visibleGroups().map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
 }
 function addedAtomLine(template, index, element) {
@@ -1289,7 +1320,7 @@ async function completeFragment(data) {
     const result = data.result;
     if (!result?.atoms?.length || result.atoms.length <= heavy.atoms.length ||
         !result.atoms.every(atom => [atom.x, atom.y, atom.z].every(Number.isFinite)))
-      throw new Error('Ring cannot attach here.');
+      throw new Error('Fragment cannot attach here.');
     const inverse = group.component.matrix.clone().invert(), center = new Vector3(...group.center);
     const local = atom => new Vector3(atom.x, atom.y, atom.z).applyMatrix4(inverse).add(center);
     const added = result.atoms.slice(heavy.atoms.length).map(atom => {
@@ -1748,6 +1779,17 @@ function renderGroups() {
       '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10S5.4 5 10 5s7.5 5 7.5 5-2.9 5-7.5 5-7.5-5-7.5-5Z"/><circle cx="10" cy="10" r="2.2"/></svg>';
     visibility.addEventListener('click', () => toggleVisibility(group));
     row.append(badge, label, visibility);
+    if (group.type === 'ligand') {
+      const exportButton = document.createElement('button');
+      exportButton.className = 'group-icon group-export';
+      exportButton.type = 'button';
+      exportButton.title = 'Export ' + group.name + ' as SDF';
+      exportButton.setAttribute('aria-label', exportButton.title);
+      exportButton.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m0 0-3-3m3 3 3-3M3 13v4h14v-4"/></svg>';
+      exportButton.disabled = loadCount > 0 || !!gesture || optimizationPending;
+      exportButton.addEventListener('click', () => exportLigand(group));
+      row.append(exportButton);
+    }
     const remove = document.createElement('button');
     remove.className = 'group-icon group-delete';
     remove.type = 'button';
@@ -1782,6 +1824,7 @@ function renderGroups() {
   $('viewport').title = !editing ?
     'Click to select, Shift-click to add · Left drag rotates · Right, Ctrl or Shift drag translates' :
     editTool === 'erase' ? 'Click highlighted atom or bond to erase' :
+      editTool === 'peg' ? 'Drag from atom or space to grow PEG · Length sets units · Click space for one' :
       ringTemplates[editTool] ? 'Drag from atom to attach ring · Click bond to fuse · Click space to place ring' :
         editTool === 'bond' ? 'Click bond to cycle order · Click atom to add carbon · Click or drag space to draw ethane' :
         'Click atom to change it · Drag from atom to add or connect · Click space to place';
@@ -2395,8 +2438,27 @@ stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
     const target = editTarget(pick, x, y);
     if (target?.kind === 'atom')
       drawCandidate = { group: target.group, index: target.index, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
-    else if (editTool === 'bond' && !pick?.component)
+    else if ((editTool === 'bond' || editTool === 'peg') && !pick?.component)
       drawCandidate = { group: null, x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    if (editTool === 'peg' && drawCandidate) {
+      if (drawCandidate.group) {
+        try {
+          const graph = heavyGraph(ligandGraph(drawCandidate.group));
+          drawCandidate.pegAnchor = graph.index.get(drawCandidate.index);
+          drawCandidate.pegInput = { atoms: graph.atoms.map(atom => {
+            const point = world(drawCandidate.group, atom);
+            return { ...atom, x: point.x, y: point.y, z: point.z };
+          }), bonds: graph.bonds };
+        } catch { drawCandidate.pegInput = null; }
+      } else {
+        const origin = pointOnViewPlane(x, y);
+        drawCandidate.pegAnchor = 0;
+        drawCandidate.pegInput = { atoms: [{ x: origin.x, y: origin.y, z: origin.z,
+          element: 'O' }], bonds: [] };
+      }
+      const atom = drawCandidate.pegInput?.atoms[drawCandidate.pegAnchor];
+      if (atom) drawCandidate.pegOrigin = new Vector3(atom.x, atom.y, atom.z);
+    }
     return;
   }
   objectDragCandidate = null;
@@ -2410,23 +2472,89 @@ stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
   if (group && !group.hidden)
     objectDragCandidate = { group, x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind };
 }, true);
+function pegDrag(candidate, event) {
+  if (!candidate.pegOrigin) return null;
+  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const end = pointOnViewPlane(event.clientX - rect.left, rect.bottom - event.clientY,
+    candidate.pegOrigin);
+  const delta = end.sub(candidate.pegOrigin), length = delta.length();
+  const dx = event.clientX - candidate.x, dy = event.clientY - candidate.y;
+  const side = pointOnViewPlane(candidate.x - rect.left - dy,
+    rect.bottom - candidate.y - dx, candidate.pegOrigin)
+    .sub(candidate.pegOrigin).normalize();
+  return { direction: length ? delta.multiplyScalar(1 / length).toArray() : [1, 0, 0],
+    side: side.toArray(),
+    repeats: pegUnitsForDistance(length,
+      candidate.pegInput.atoms[candidate.pegAnchor].element) };
+}
+function clearPegPreview() {
+  if (!pegPreviewAtoms.count && !pegPreviewBonds.count) return;
+  pegPreviewAtoms.count = pegPreviewBonds.count = 0;
+  stage.viewer.requestRender();
+}
+const pegOxygenColor = new Color('#d72222'), pegCarbonColor = new Color('#65717a');
+function updatePegPreview(candidate, drag) {
+  const input = candidate.pegInput;
+  const result = input && drag && pegFragment(input.atoms, input.bonds,
+    candidate.pegAnchor, drag.direction, drag.repeats, drag.side);
+  if (!result) { clearPegPreview(); return; }
+  const firstAtom = candidate.group ? input.atoms.length : 0;
+  const firstBond = candidate.group ? input.bonds.length : 0;
+  const matrix = new Matrix4(), start = new Vector3(), end = new Vector3();
+  const direction = new Vector3(), midpoint = new Vector3(), quaternion = new Quaternion();
+  const up = new Vector3(0, 1, 0), scale = new Vector3();
+  for (let i = firstAtom; i < result.atoms.length; i++) {
+    const atom = result.atoms[i], index = i - firstAtom;
+    matrix.makeTranslation(atom.x, atom.y, atom.z);
+    pegPreviewAtoms.setMatrixAt(index, matrix);
+    pegPreviewAtoms.setColorAt(index, atom.element === 'O' ? pegOxygenColor : pegCarbonColor);
+  }
+  for (let i = firstBond; i < result.bonds.length; i++) {
+    const [a, b] = result.bonds[i];
+    start.set(result.atoms[a].x, result.atoms[a].y, result.atoms[a].z);
+    end.set(result.atoms[b].x, result.atoms[b].y, result.atoms[b].z);
+    direction.subVectors(end, start);
+    const length = direction.length();
+    quaternion.setFromUnitVectors(up, direction.multiplyScalar(1 / length));
+    midpoint.addVectors(start, end).multiplyScalar(0.5);
+    matrix.compose(midpoint, quaternion, scale.set(1, length, 1));
+    pegPreviewBonds.setMatrixAt(i - firstBond, matrix);
+  }
+  pegPreviewAtoms.count = result.atoms.length - firstAtom;
+  pegPreviewBonds.count = result.bonds.length - firstBond;
+  pegPreviewAtoms.instanceMatrix.needsUpdate = true;
+  pegPreviewAtoms.instanceColor.needsUpdate = true;
+  pegPreviewBonds.instanceMatrix.needsUpdate = true;
+  stage.viewer.requestRender();
+}
 window.addEventListener('pointermove', event => {
   const candidate = drawCandidate;
   if (!candidate || event.pointerId !== candidate.pointerId) return;
   const dx = event.clientX - candidate.x, dy = event.clientY - candidate.y;
   const preview = $('draw-preview');
-  if (Math.hypot(dx, dy) < 6) { preview.hidden = true; return; }
+  if (Math.hypot(dx, dy) < 6) { preview.hidden = true; clearPegPreview(); return; }
   const rect = $('viewport').getBoundingClientRect();
-  preview.style.left = `${candidate.x - rect.left}px`;
-  preview.style.top = `${candidate.y - rect.top}px`;
-  preview.style.width = `${Math.hypot(dx, dy)}px`;
-  preview.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  if (editTool === 'peg') {
+    const drag = pegDrag(candidate, event);
+    if (!drag) { preview.hidden = true; clearPegPreview(); return; }
+    preview.dataset.peg = `PEG${drag.repeats}`;
+    preview.style.left = `${event.clientX - rect.left + 12}px`;
+    preview.style.top = `${event.clientY - rect.top + 12}px`;
+    updatePegPreview(candidate, drag);
+  } else {
+    preview.dataset.peg = '';
+    preview.style.left = `${candidate.x - rect.left}px`;
+    preview.style.top = `${candidate.y - rect.top}px`;
+    preview.style.width = `${Math.hypot(dx, dy)}px`;
+    preview.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+  }
   preview.hidden = false;
 }, true);
 window.addEventListener('pointerup', event => {
   const candidate = drawCandidate;
   drawCandidate = null;
   $('draw-preview').hidden = true;
+  clearPegPreview();
   if (!candidate || event.pointerId !== candidate.pointerId) return;
   const dx = event.clientX - candidate.x, dy = event.clientY - candidate.y;
   if (Math.hypot(dx, dy) < 6) return;
@@ -2437,7 +2565,9 @@ window.addEventListener('pointerup', event => {
     const orientation = stage.viewerControls.rotation.clone().invert()
       .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
     const direction = new Vector3(dx, -dy, 0).applyQuaternion(orientation).normalize();
-    void placeStandalone(candidate.x - rect.left, rect.bottom - candidate.y, direction.toArray());
+    const peg = editTool === 'peg' ? pegDrag(candidate, event) : null;
+    void placeStandalone(candidate.x - rect.left, rect.bottom - candidate.y,
+      peg?.direction || direction.toArray(), peg?.repeats || 1, peg?.side || null);
     return;
   }
   const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
@@ -2447,7 +2577,9 @@ window.addEventListener('pointerup', event => {
   editGroup = candidate.group;
   drawMode = false;
   renderGroups();
+  if (editTool === 'peg' && targetGroup && targetGroup !== candidate.group) return;
   if (targetGroup === candidate.group && Number.isInteger(target?.index) && target.index !== candidate.index) {
+    if (editTool === 'peg') return;
     connectLigandAtoms(candidate.group, candidate.index, target.index);
     return;
   }
@@ -2460,8 +2592,11 @@ window.addEventListener('pointerup', event => {
     .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
   const direction = new Vector3(1, 0, 0).applyQuaternion(orientation).multiplyScalar(dx)
     .add(new Vector3(0, 1, 0).applyQuaternion(orientation).multiplyScalar(-dy)).normalize();
-  if (ringTemplates[editTool])
-    addRing(candidate.group, candidate.index, direction.toArray());
+  if (ringTemplates[editTool] || editTool === 'peg') {
+    const peg = editTool === 'peg' ? pegDrag(candidate, event) : null;
+    addFragment(candidate.group, candidate.index, peg?.direction || direction.toArray(), null,
+      editTool, peg?.repeats || 1, peg?.side || null);
+  }
   else if (editTool === 'bond')
     growLigandAtom(candidate.group, candidate.index, direction.toArray(), 'C');
   else if (atomTools.includes(editTool))
@@ -2470,6 +2605,7 @@ window.addEventListener('pointerup', event => {
 window.addEventListener('pointercancel', () => {
   drawCandidate = null;
   $('draw-preview').hidden = true;
+  clearPegPreview();
 }, true);
 window.addEventListener('pointermove', dragGesture, true);
 window.addEventListener('pointerup', endGesture, true);
