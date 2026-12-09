@@ -32,6 +32,30 @@ test('worker grows ethane from a single carbon', () => {
   assert.ok(Math.abs(distance(...result.positions) - 1.54) < 0.03);
 });
 
+test('worker optimizes a single drawn oxygen against another ligand', () => {
+  send({ type: 'add', fastOnly: true, group: { id: 940, type: 'ligand', atoms: [
+    { x: 0, y: 0, z: 0, element: 'O', residue: 'HOH' }
+  ] } });
+  const result = send({ type: 'optimizeLigand', id: 941, atoms: [
+    { x: 0, y: 0, z: 0, element: 'O', residue: 'HOH' }
+  ], bonds: [], targetId: null, transforms: [{ id: 940, matrix: new Matrix4().toArray() }] }).result;
+  assert.ok(result);
+  assert.equal(result.before, 1);
+  assert.equal(result.after, 0);
+  assert.ok(distance(result.positions[0], [0, 0, 0]) > 2.44);
+});
+
+test('two single-oxygen molecules at contact distance are H-bond candidates', () => {
+  for (const [id, x] of [[942, 0], [943, 2.8]])
+    send({ type: 'add', fastOnly: true, group: { id, type: 'ligand', atoms: [
+      { x, y: 0, z: 0, element: 'O', residue: 'MOL' }
+    ] } });
+  const result = send({ type: 'score', fast: true, transforms: [942, 943].map(id =>
+    ({ id, matrix: new Matrix4().toArray() })) });
+  assert.equal(result.pairs[0].clashes, 0);
+  assert.equal(result.pairs[0].lines[0].kind, 'hbond');
+});
+
 test('closing a ring returns relaxed coordinates for the entire local ring', () => {
   const atoms = Array.from({ length: 5 }, (_, i) => ({
     x: 1.4 * Math.cos(i * 2 * Math.PI / 5),

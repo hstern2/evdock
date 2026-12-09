@@ -4,6 +4,17 @@ import { optimizeLigand, refineLigand } from '../src/ligand-optimize.js';
 
 const distance = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
 
+test('a bondless oxygen moves clear of another oxygen in one optimization', () => {
+  const atoms = [{ x: 0, y: 0, z: 0, element: 'O', residue: 'HOH' }];
+  const environment = [{ x: 0, y: 0, z: 0, element: 'O', residue: 'HOH',
+    groupId: 2, groupType: 'ligand' }];
+  const result = refineLigand(atoms, [], environment, null, 'mixed');
+  assert.ok(result);
+  assert.equal(result.before, 1);
+  assert.equal(result.after, 0);
+  assert.ok(distance(result.positions[0], [0, 0, 0]) > 2.44);
+});
+
 test('local ligand relaxation clears receptor overlap without stretching bonds', () => {
   const atoms = [0, 1.5, 3].map(x => ({ x, y: 0, z: 0, element: 'C' }));
   const result = optimizeLigand(atoms, [[0, 1], [1, 2]], [{ x: 0, y: 0, z: 1.5, element: 'C' }]);

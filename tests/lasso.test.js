@@ -14,3 +14,9 @@ test('lasso respects concave strokes', () => {
   assert.equal(pointInPolygon(2, 8, shape), true);
   assert.equal(pointInPolygon(8, 8, shape), false);
 });
+
+test('box selection contains points when dragged toward the upper left', () => {
+  const box = [[10, 10], [0, 10], [0, 0], [10, 0]];
+  assert.equal(pointInPolygon(5, 5, box), true);
+  assert.equal(pointInPolygon(12, 5, box), false);
+});

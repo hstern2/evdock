@@ -33,7 +33,7 @@ button:disabled:hover { background: white; }
 .badge.ligand { background: #ae7b41; }
 .group-ligand-info { display: flex; align-items: center; gap: 6px; flex-basis: 100%; padding-left: 23px; font-size: 11px; }
 .group-ligand-info span { flex: 1; min-width: 0; color: #536d7e; }
-.toolbar { display: flex; align-items: center; gap: 5px; padding: 10px 16px; }
+.toolbar { display: flex; align-items: center; gap: 3px; padding: 10px 16px; }
 .toolbar button { display: grid; place-items: center; flex: none; width: 32px; height: 31px; padding: 5px; }
 .toolbar svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #move-mode svg { width: 22px; height: 22px; stroke-width: 1.5; }
@@ -89,7 +89,7 @@ button:disabled:hover { background: white; }
 .interface span { color: #536d7e; }
 .legend { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 9px; color: #607586; font-size: 10px; }
 .legend span { display: inline-flex; align-items: center; }
-.legend svg { width: 24px; height: 10px; margin-right: 3px; fill: none; stroke-width: 2; stroke-linecap: round; }
+.legend svg { width: 36px; height: 12px; margin-right: 3px; fill: none; stroke-width: 1.8; stroke-linecap: round; opacity: .9; }
 .legend .clash::before { content: '×'; width: 11px; height: 13px; margin: 0 5px 0 0; background: none; color: #e52b67; font-size: 16px; font-weight: 700; line-height: 11px; text-align: center; }
 .distance-toggle { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: #536d7e; cursor: pointer; }
 .distance-toggle input { margin: 0; accent-color: #527d9d; }

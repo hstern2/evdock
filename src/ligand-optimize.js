@@ -82,7 +82,7 @@ function signedVolume(xyz, center, a, b, c) {
 }
 
 export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {
-  if (!atoms.length || !bonds.length || !environment.length) return null;
+  if (!atoms.length || !environment.length) return null;
   const ligandOnly = targetType === 'ligand' || targetType === 'mixed' &&
     environment.every(atom => atom.groupType === 'ligand');
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));

@@ -51,10 +51,12 @@ function neighbors(map, point, reach = 1, result = []) {
 function worldPoints(group, matrix) {
   const m = new Matrix4().fromArray(matrix);
   const point = new Vector3();
+  const isWater = group.type === 'ligand' && group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D').length === 1 &&
+    group.atoms.some(atom => atom.element === 'O');
   return group.atoms.map(atom => {
     point.set(atom.x, atom.y, atom.z).applyMatrix4(m);
     return { x: point.x, y: point.y, z: point.z, r: radius(atom.element), element: atom.element,
-      residue: atom.residue, resName: atom.resName, atomName: atom.atomName };
+      residue: atom.residue, resName: atom.resName, atomName: atom.atomName, isWater };
   });
 }
 function editEnvironment(message, centers) {
@@ -234,7 +236,8 @@ function contactKind(a, b, d2) {
   if (d2 < (a.r + b.r - 0.6) ** 2) return 'clash';
   if (d2 <= 4 ** 2 && ((basicAtom(a) && acidicAtom(b)) || (basicAtom(b) && acidicAtom(a)))) return 'salt';
   if (d2 >= 2.4 ** 2 && d2 <= 3.5 ** 2 &&
-      ((a.element === 'N' && b.element === 'O') || (a.element === 'O' && b.element === 'N'))) return 'hbond';
+      ((a.element === 'N' && b.element === 'O') || (a.element === 'O' && b.element === 'N') ||
+       a.element === 'O' && b.element === 'O' && (a.isWater || b.isWater))) return 'hbond';
   if (a.element === 'C' && b.element === 'C' && d2 <= 4 ** 2) return 'hydrophobic';
   if (d2 <= 4 ** 2 && ['N', 'O', 'S'].includes(a.element) && ['N', 'O', 'S'].includes(b.element)) return 'polar';
   return null;
