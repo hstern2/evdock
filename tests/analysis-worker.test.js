@@ -58,6 +58,20 @@ test('PEG tool can start a molecule in empty space', () => {
   assert.equal(result.atoms.at(-1).element, 'O');
 });
 
+test('worker connects two ligand atoms with a PEG bridge', () => {
+  const result = send({ type: 'bridgePeg', bId: 1, atoms: [
+    { x: 0, y: 0, z: 0, element: 'O' },
+    { x: 8, y: 2, z: 0, element: 'O' }
+  ], bonds: [], anchor: 0, target: 1, repeats: 3,
+  preferred: [1, 0, 0], pegSide: [0, 1, 0],
+  pegPath: [[0, 0, 0], [4, 0, 0], [8, 2, 0]] }).result;
+  assert.ok(result);
+  assert.equal(result.atoms.length, 10);
+  assert.equal(result.bonds.length, 9);
+  assert.equal(result.bonds.at(-1)[1], 1);
+  assert.ok(result.atoms.every(atom => [atom.x, atom.y, atom.z].every(Number.isFinite)));
+});
+
 test('worker optimizes a single drawn oxygen against another ligand', () => {
   send({ type: 'add', fastOnly: true, group: { id: 940, type: 'ligand', atoms: [
     { x: 0, y: 0, z: 0, element: 'O', residue: 'HOH' }
@@ -201,6 +215,18 @@ test('one click settles a drawn fused ring in the 7AMA protein pocket', () => {
     [settled[i].x, settled[i].y, settled[i].z]) < 0.05));
   assert.equal(send({ type: 'optimizeLigand', id: 906, atoms: settled,
     bonds: ligand.bonds, targetId: null, transforms }).result, null);
+});
+
+test('geometry-only Optimize ignores imperceptible follow-up motion', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const ligand = fuseRing(ring.atoms, ring.bonds, 0, 1, 'cyclopentyl');
+  const first = send({ type: 'optimizeLigand', id: 907,
+    atoms: ligand.atoms, bonds: ligand.bonds }).result;
+  assert.ok(first);
+  const settled = ligand.atoms.map((atom, i) => ({ ...atom,
+    x: first.positions[i][0], y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.equal(send({ type: 'optimizeLigand', id: 907,
+    atoms: settled, bonds: ligand.bonds }).result, null);
 });
 
 test('worker places a dragged ethane bond along the requested direction', () => {

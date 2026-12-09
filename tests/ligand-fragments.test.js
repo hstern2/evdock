@@ -37,12 +37,28 @@ test('PEG drag grows ethylene glycol units with a terminal oxygen', () => {
   assert.equal(pegUnitsForDistance(3.5), 1);
   assert.equal(pegUnitsForDistance(10.5), 3);
   assert.equal(pegUnitsForDistance(28), 8);
-  assert.equal(pegUnitsForDistance(100), 8);
+  assert.equal(pegUnitsForDistance(100), 29);
   const standalone = standaloneFragment('peg', [4, 2, 0], [1, 0, 0], [0, 1, 0], [], null, 2);
   assert.equal(standalone.atoms.length, 7);
   assert.deepEqual([standalone.atoms[0].x, standalone.atoms[0].y, standalone.atoms[0].z], [4, 2, 0]);
   assert.equal(buildFragment([carbon, ...[1, 2, 3, 4].map(x => ({ ...carbon, x }))],
     [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]], 0, 'peg'), null);
+});
+
+test('PEG follows a curved path and can bridge two atoms', () => {
+  const path = [[0, 0, 0], [5, 0, 0], [5, 5, 0]];
+  const long = pegFragment([{ ...carbon, element: 'O' }], [], 0,
+    [1, 0, 0], 10, [0, 1, 0], [[0, 0, 0], [35, 0, 0]]);
+  assert.equal(long.atoms.length, 31);
+  const bend = pegFragment([{ ...carbon, element: 'O' }], [], 0,
+    [1, 0, 0], 3, [0, 1, 0], path);
+  assert.ok(bend.atoms.some(atom => atom.x > 4 && atom.y > 2));
+  const bridge = pegFragment([{ ...carbon, element: 'O' },
+    { ...carbon, x: 5, y: 5, element: 'O' }], [], 0,
+  [1, 0, 0], 3, [0, 1, 0], path, 1);
+  assert.ok(bridge);
+  assert.deepEqual(bridge.bonds.at(-1), [bridge.atoms.length - 1, 1, 1]);
+  assert.equal(bridge.atoms.at(-1).element, 'C');
 });
 
 test('PEG preview stays zigzag in the requested view plane', () => {

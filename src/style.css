@@ -67,6 +67,7 @@ button:disabled:hover { background: white; }
 #tooltip[hidden] { display: none; }
 #edit-preview { position: absolute; inset: 0; pointer-events: none; }
 #edit-atom-preview { position: absolute; width: 20px; height: 20px; border: 2px solid #ef9b27; border-radius: 50%; background: #ef9b2730; box-shadow: 0 0 6px #ef9b27; transform: translate(-50%, -50%); }
+#edit-atom-preview.connect { border-color: #22a778; background: #22a77842; box-shadow: 0 0 0 3px #22a77855, 0 0 10px #22a778; }
 #edit-bond-preview { position: absolute; height: 6px; border-radius: 4px; background: #ef9b27a6; box-shadow: 0 0 6px #ef9b27; transform-origin: left center; }
 #edit-atom-preview[hidden], #edit-bond-preview[hidden] { display: none; }
 #draw-preview { position: absolute; height: 2px; background: #d77818; transform-origin: left center; pointer-events: none; box-shadow: 0 0 2px white; }

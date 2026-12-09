@@ -6,14 +6,13 @@ const xyz = atom => [atom.x, atom.y, atom.z];
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = a => a.map(value => value / Math.max(1e-8, Math.hypot(...a)));
-export const PEG_MAX_UNITS = 8;
 const pegStartsAtCarbon = element => ['O', 'N', 'S'].includes(element);
 export function pegUnitsForDistance(distance, anchorElement = 'O') {
   const firstBond = pegStartsAtCarbon(anchorElement) ? 0 : 1.2;
-  return Math.min(PEG_MAX_UNITS, Math.max(1, Math.round((distance - firstBond) / 3.5)));
+  return Math.max(1, Math.round((distance - firstBond) / 3.5));
 }
-export function pegFragment(atoms, bonds, anchor, preferred, repeats, preferredSide = null) {
-  if (!atoms[anchor] || !Number.isInteger(repeats) || repeats < 1 || repeats > PEG_MAX_UNITS) return null;
+export function pegFragment(atoms, bonds, anchor, preferred, repeats, preferredSide = null, path = null, target = null) {
+  if (!atoms[anchor] || !Number.isInteger(repeats) || repeats < 1) return null;
   const result = { atoms: atoms.map(atom => ({ ...atom })), bonds: bonds.map(bond => [...bond]) };
   const axis = unit(preferred || [1, 0, 0]);
   const reference = Math.abs(axis[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
@@ -25,23 +24,49 @@ export function pegFragment(atoms, bonds, anchor, preferred, repeats, preferredS
     ...(pegStartsAtCarbon(atoms[anchor].element) ? [] : ['O']),
     ...Array.from({ length: repeats }, () => ['C', 'C', 'O']).flat()
   ];
+  if (target !== null) {
+    if (!atoms[target] || target === anchor) return null;
+    if (pegStartsAtCarbon(atoms[target].element)) sequence.pop();
+  }
+  const route = path?.length > 1 ? [xyz(atoms[anchor]), ...path.slice(1)] : null;
+  const lengths = route?.slice(1).map((point, i) => distance(point, route[i]));
+  const total = lengths?.reduce((sum, value) => sum + value, 0) || 0;
   const covalent = { C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
   let parent = anchor, previousAngle = 35 * Math.PI / 180;
   for (let i = 0; i < sequence.length; i++) {
     const element = sequence[i];
-    if (!canGrow(result.atoms, result.bonds, parent, 1, element)) return null;
+    if (i === 0 && !canGrow(result.atoms, result.bonds, parent, 1, element)) return null;
     const angle = i ? (result.atoms[parent].element === 'O' ? 75.5 : 70.5) * Math.PI / 180 - previousAngle : previousAngle;
     const length = (covalent[result.atoms[parent].element] || 0.77) + covalent[element];
     const start = result.atoms[parent], sign = i % 2 ? -1 : 1;
-    const next = { element,
+    let next = { element,
       x: start.x + length * (axis[0] * Math.cos(angle) + side[0] * sign * Math.sin(angle)),
       y: start.y + length * (axis[1] * Math.cos(angle) + side[1] * sign * Math.sin(angle)),
       z: start.z + length * (axis[2] * Math.cos(angle) + side[2] * sign * Math.sin(angle)) };
+    if (route && total > 0.01) {
+      const progress = total * (i + 1) / (sequence.length + (target === null ? 0 : 1));
+      let walked = 0, segment = 0;
+      while (segment < lengths.length - 1 && walked + lengths[segment] < progress)
+        walked += lengths[segment++];
+      const tangent = unit(route[segment + 1].map((value, j) => value - route[segment][j]));
+      const center = route[segment].map((value, j) => value + tangent[j] *
+        Math.min(1, (progress - walked) / Math.max(lengths[segment], 1e-8)) * lengths[segment]);
+      const projection = side.reduce((sum, value, j) => sum + value * tangent[j], 0);
+      const transverse = side.map((value, j) => value - projection * tangent[j]);
+      const normal = Math.hypot(...transverse) > 0.1 ? unit(transverse) :
+        unit(cross(tangent, Math.abs(tangent[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0]));
+      next = { element, x: center[0] + sign * 0.45 * normal[0],
+        y: center[1] + sign * 0.45 * normal[1], z: center[2] + sign * 0.45 * normal[2] };
+    }
     const index = result.atoms.length;
     result.atoms.push(next);
     result.bonds.push([parent, index, 1]);
     parent = index;
     previousAngle = angle;
+  }
+  if (target !== null) {
+    if (!canGrow(result.atoms, result.bonds, target, 1, result.atoms[parent].element)) return null;
+    result.bonds.push([parent, target, 1]);
   }
   return result;
 }

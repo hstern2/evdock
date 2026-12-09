@@ -323,7 +323,9 @@ export function refineLigand(atoms, bonds, environment, targetId = null, targetT
   const target = environment.filter(atom => targetId === null || atom.groupId === targetId);
   let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId, targetType);
   let clashes = Infinity;
-  for (let pass = 0; pass < 4; pass++) {
+  const deadline = performance.now() + 250;
+  for (let pass = 0; pass < 24; pass++) {
+    if (pass && performance.now() >= deadline) break;
     const step = optimizeLigand(current, bonds, environment, targetId, targetType);
     if (!step) break;
     if (pass === 0) clashes = step.before;

@@ -2,7 +2,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
-import { buildFragment, fuseRing, ringTemplates, standaloneFragment } from './ligand-fragments.js';
+import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
 import { hasDistortedAromaticBonds, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
 
@@ -402,6 +402,9 @@ self.onmessage = event => {
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
         atom.z - message.atoms[i].z) > 0.01))
       result = { positions: planarAtoms.map(atom => [atom.x, atom.y, atom.z]) };
+    if (result?.positions?.every((point, i) =>
+      Math.hypot(point[0] - message.atoms[i].x, point[1] - message.atoms[i].y,
+        point[2] - message.atoms[i].z) < 0.01)) result = null;
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
@@ -424,7 +427,10 @@ self.onmessage = event => {
   }
   if (message.type === 'addFragment') {
     const environment = editEnvironment(message, [message.atoms[message.anchor]]);
-    const result = message.fuseBond ? fuseRing(message.atoms, message.bonds, ...message.fuseBond,
+    const result = message.fragment === 'peg' && message.pegPath ?
+      pegFragment(message.atoms, message.bonds, message.anchor, message.preferred,
+        message.repeats, message.pegSide, message.pegPath) :
+      message.fuseBond ? fuseRing(message.atoms, message.bonds, ...message.fuseBond,
       message.fragment, environment) : buildFragment(message.atoms, message.bonds, message.anchor,
       message.fragment, environment, message.preferred, message.replaceRoot, message.repeats,
       message.pegSide);
@@ -433,8 +439,10 @@ self.onmessage = event => {
       const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length,
         start: message.atoms.length, fused: !!message.fuseBond,
         a: message.fuseBond?.[0], b: message.fuseBond?.[1] };
+      const iterations = message.fragment === 'peg' ? Math.max(12, Math.min(96,
+        Math.floor(2400 / Math.max(1, result.atoms.length - message.atoms.length)))) : 180;
       result.atoms = relaxAddedGeometry(result.atoms, result.bonds, message.atoms.length,
-        environment, ring, message.fragment === 'peg' ? 96 : 180);
+        environment, ring, iterations);
     }
     self.postMessage({ type: 'addFragment', revision: message.revision, id: message.id, result });
   }
@@ -446,15 +454,30 @@ self.onmessage = event => {
     self.postMessage({ type: message.type, revision: message.revision, id: message.id,
       bId: message.bId, atoms });
   }
+  if (message.type === 'bridgePeg') {
+    const environment = editEnvironment({ ...message, transforms: message.transforms.filter(item =>
+      item.id !== message.bId) }, [message.atoms[message.anchor], message.atoms[message.target]]);
+    const result = pegFragment(message.atoms, message.bonds, message.anchor,
+      message.preferred, message.repeats, message.pegSide, message.pegPath, message.target);
+    if (result) result.atoms = relaxAddedGeometry(result.atoms, result.bonds,
+      message.atoms.length, environment, null, Math.max(16, Math.min(96,
+        Math.floor(2400 / Math.max(1, result.atoms.length - message.atoms.length)))));
+    self.postMessage({ type: 'bridgePeg', revision: message.revision, id: message.id,
+      bId: message.bId, result });
+  }
   if (message.type === 'placeFragment') {
     const environment = editEnvironment(message, [{ x: message.center[0], y: message.center[1], z: message.center[2] }]);
-    const result = standaloneFragment(message.kind, message.center, message.right, message.up,
+    const result = message.kind === 'peg' && message.pegPath ?
+      pegFragment([{ x: message.center[0], y: message.center[1], z: message.center[2], element: 'O' }],
+        [], 0, message.preferred, message.repeats, message.pegSide, message.pegPath) :
+      standaloneFragment(message.kind, message.center, message.right, message.up,
       environment, message.preferred, message.repeats, message.pegSide);
     if (result?.bonds.length) {
       const template = ringTemplates[message.kind];
       const ring = template && { size: template.elements.length, aromatic: !!template.doubles.length, start: 0 };
       result.atoms = relaxAddedGeometry(result.atoms, result.bonds, 0, environment, ring,
-        message.kind === 'peg' ? 96 : 180);
+        message.kind === 'peg' ? Math.max(12, Math.min(96,
+          Math.floor(2400 / result.atoms.length))) : 180);
     }
     self.postMessage({ type: message.type, revision: message.revision, result });
   }

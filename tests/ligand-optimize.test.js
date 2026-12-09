@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { optimizeLigand, refineLigand } from '../src/ligand-optimize.js';
+import { fuseRing, standaloneRing } from '../src/ligand-fragments.js';
 
 const distance = (a, b) => Math.hypot(...a.map((value, i) => value - b[i]));
 
@@ -76,6 +77,25 @@ test('ligand refinement settles in one click and preserves bond geometry', () =>
   assert.equal(refineLigand(settled, bonds, environment, 1), null);
   assert.ok(Math.abs(distance(first.positions[0], first.positions[1]) - 1.5) < 0.15);
   assert.ok(Math.abs(distance(first.positions[1], first.positions[2]) - 1.5) < 0.15);
+});
+
+test('a fused ligand settles after clash removal and contact gain in one click', () => {
+  let seed = 123456;
+  const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 2 ** 32);
+  let environment;
+  for (let sample = 0; sample <= 9; sample++)
+    environment = Array.from({ length: 35 }, (_, i) => ({
+      x: (random() - 0.5) * 13, y: (random() - 0.5) * 13, z: (random() - 0.5) * 7,
+      element: i % 4 ? 'C' : 'O', groupId: 1, groupType: 'protein', residue: `R${i}`
+    }));
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const ligand = fuseRing(ring.atoms, ring.bonds, 0, 1, 'cyclopentyl');
+  const first = refineLigand(ligand.atoms, ligand.bonds, environment, null, 'mixed');
+  assert.ok(first);
+  assert.equal(first.after, 0);
+  const settled = ligand.atoms.map((atom, i) => ({ ...atom,
+    x: first.positions[i][0], y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.equal(refineLigand(settled, ligand.bonds, environment, null, 'mixed'), null);
 });
 
 test('ligand pair refinement increases atom contacts and then settles', () => {

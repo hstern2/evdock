@@ -408,7 +408,18 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
 }
 
 export function ligandSdf(atoms, bonds, name = 'Ligand') {
-  if (!atoms.length || atoms.length > 999 || bonds.length > 999) throw new Error('Ligand size exceeds SDF limits.');
+  if (!atoms.length) throw new Error('Ligand has no atoms.');
+  if (atoms.length > 999 || bonds.length > 999) {
+    const lines = [name, 'EvDock', '', '  0  0  0     0  0            999 V3000',
+      'M  V30 BEGIN CTAB', `M  V30 COUNTS ${atoms.length} ${bonds.length} 0 0 0`,
+      'M  V30 BEGIN ATOM'];
+    atoms.forEach((atom, i) => lines.push(`M  V30 ${i + 1} ${atom.element[0] + atom.element.slice(1).toLowerCase()} ` +
+      `${atom.x.toFixed(4)} ${atom.y.toFixed(4)} ${atom.z.toFixed(4)} 0` +
+      (atom.formalCharge ? ` CHG=${atom.formalCharge}` : '')));
+    lines.push('M  V30 END ATOM', 'M  V30 BEGIN BOND');
+    bonds.forEach(([a, b, order = 1], i) => lines.push(`M  V30 ${i + 1} ${order} ${a + 1} ${b + 1}`));
+    return lines.concat('M  V30 END BOND', 'M  V30 END CTAB', 'M  END', '$$$$', '').join('\n');
+  }
   const lines = [name, 'EvDock', '',
     `${String(atoms.length).padStart(3)}${String(bonds.length).padStart(3)}  0  0  0  0            999 V2000`];
   for (const atom of atoms) lines.push(

@@ -44,6 +44,18 @@ test('valence and SDF bond records stay consistent', () => {
   assert.match(ligandSdf([{ ...atoms[0], formalCharge: -1 }, atoms[1]], [[0, 1, 1]]), /M  CHG  1   1  -1/);
 });
 
+test('large PEG molecules use V3000 SDF with all atoms and bonds', () => {
+  const atoms = Array.from({ length: 1003 }, (_, i) =>
+    ({ ...atom(i * 1.4, 0, 0, i % 3 === 0 ? 'O' : 'C'), formalCharge: i === 0 ? -1 : 0 }));
+  const bonds = Array.from({ length: atoms.length - 1 }, (_, i) => [i, i + 1, 1]);
+  const sdf = ligandSdf(atoms, bonds);
+  assert.match(sdf, /V3000/);
+  assert.match(sdf, /M  V30 COUNTS 1003 1002 0 0 0/);
+  assert.match(sdf, /M  V30 1003 O 1402\.8000 0\.0000 0\.0000 0/);
+  assert.match(sdf, /M  V30 1002 1 1002 1003/);
+  assert.match(sdf, /CHG=-1/);
+});
+
 test('bond order controls added atom geometry and valence', () => {
   const atoms = [atom(0, 0, 0), atom(1.54, 0, 0)];
   const double = addAtomPosition(atoms, [[0, 1, 1]], 1, 'O', [], 2);
