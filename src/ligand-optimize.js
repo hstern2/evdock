@@ -1,4 +1,4 @@
-import { aromaticCycles, sp2Centers } from './ligand-geometry.js';
+import { aromaticCycles, curvedCageAtoms, sp2Centers } from './ligand-geometry.js';
 
 const radii = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
 const radius = element => radii[element] || 1.7;
@@ -22,6 +22,7 @@ function ligandGeometry(atoms, bonds, origin) {
   const count = atoms.length, adjacency = Array.from({ length: count }, () => []);
   const aromatic = aromaticCycles(atoms, bonds);
   const sp2 = sp2Centers(atoms, bonds, aromatic);
+  const cage = curvedCageAtoms(atoms, bonds);
   const constraints = [], constrained = new Set();
   function keep(i, j, strength) {
     if (i > j) [i, j] = [j, i];
@@ -62,14 +63,15 @@ function ligandGeometry(atoms, bonds, origin) {
     internal.push({ i, j, minimum });
   }
   const stereo = adjacency.flatMap((neighbors, center) => {
-    if (neighbors.length < 3 || sp2.has(center)) return [];
+    if (neighbors.length < 3 || sp2.has(center) && !cage.has(center)) return [];
     const [a, b, c] = neighbors;
     const volume = signedVolume(origin, center, a, b, c);
     return Math.abs(volume) > 0.5 ? [{ center, a, b, c, volume }] : [];
   });
   const planar = adjacency.flatMap((neighbors, center) =>
-    sp2.has(center) && neighbors.length >= 3 ? [{ center, a: neighbors[0], b: neighbors[1], c: neighbors[2] }] : []);
-  for (const ring of aromatic) for (const c of ring.slice(3))
+    sp2.has(center) && !cage.has(center) && neighbors.length >= 3 ?
+      [{ center, a: neighbors[0], b: neighbors[1], c: neighbors[2] }] : []);
+  for (const ring of aromatic.filter(path => !path.every(i => cage.has(i)))) for (const c of ring.slice(3))
     planar.push({ center: ring[0], a: ring[1], b: ring[2], c });
   return { constraints, internal, stereo, planar };
 }

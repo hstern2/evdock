@@ -42,10 +42,37 @@ export function aromaticCycles(atoms, bonds) {
   return [...found.values()];
 }
 
+// A closed trivalent carbon cage has no degree-two rim. Peeling that rim
+// distinguishes curved fullerenes from ordinary flat fused aromatic sheets.
+export function curvedCageAtoms(atoms, bonds) {
+  const neighbors = atoms.map(() => []);
+  for (const [a, b] of bonds) if (a !== b && atoms[a]?.element === 'C' && atoms[b]?.element === 'C') {
+    neighbors[a].push(b); neighbors[b].push(a);
+  }
+  const degree = neighbors.map(list => list.length);
+  const queue = degree.flatMap((value, i) => value > 0 && value < 3 ? [i] : []);
+  for (let head = 0; head < queue.length; head++) {
+    const i = queue[head];
+    if (degree[i] >= 3 || degree[i] === 0) continue;
+    degree[i] = 0;
+    for (const j of neighbors[i]) if (degree[j] > 0 && --degree[j] > 0 && degree[j] < 3) queue.push(j);
+  }
+  const cage = new Set(), seen = new Set();
+  for (let i = 0; i < atoms.length; i++) {
+    if (degree[i] < 3 || seen.has(i)) continue;
+    const component = [i]; seen.add(i);
+    for (const vertex of component) for (const next of neighbors[vertex])
+      if (degree[next] >= 3 && !seen.has(next)) { seen.add(next); component.push(next); }
+    if (component.length >= 20) for (const index of component) cage.add(index);
+  }
+  return cage;
+}
+
 export function hasDistortedAromaticBonds(atoms, bonds, tolerance = 0.04) {
+  const cage = curvedCageAtoms(atoms, bonds);
   const edges = new Set(aromaticCycles(atoms, bonds).flatMap(cycle => cycle.map((index, i) =>
     pairKey(index, cycle[(i + 1) % cycle.length]))));
-  return bonds.some(([a, b]) => edges.has(pairKey(a, b)) &&
+  return bonds.some(([a, b]) => !(cage.has(a) && cage.has(b)) && edges.has(pairKey(a, b)) &&
     Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y,
       atoms[a].z - atoms[b].z) - 1.4) > tolerance);
 }
@@ -82,13 +109,16 @@ export function sp2Centers(atoms, bonds, cycles = aromaticCycles(atoms, bonds)) 
 }
 
 export function planarizeSp2Geometry(atoms, bonds) {
-  const cycles = aromaticCycles(atoms, bonds);
+  const cage = curvedCageAtoms(atoms, bonds);
+  const cycles = aromaticCycles(atoms, bonds).filter(cycle => !cycle.every(i => cage.has(i)));
   const sp2 = sp2Centers(atoms, bonds, cycles);
+  for (const index of cage) sp2.delete(index);
   if (!sp2.size) return atoms;
   const result = atoms.map(atom => ({ ...atom }));
   const ringEdges = new Set(cycles.flatMap(cycle => cycle.map((index, i) =>
     pairKey(index, cycle[(i + 1) % cycle.length]))));
-  const flatBonds = planarBonds(atoms, bonds).filter(([a, b]) => !ringEdges.has(pairKey(a, b)));
+  const flatBonds = planarBonds(atoms, bonds).filter(([a, b]) =>
+    !(cage.has(a) && cage.has(b)) && !ringEdges.has(pairKey(a, b)));
   const neighbors = atoms.map(() => []);
   for (const [a, b] of bonds) if (neighbors[a] && neighbors[b]) {
     neighbors[a].push(b); neighbors[b].push(a);
@@ -167,6 +197,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   const neighbors = Array.from({ length: count }, () => []);
   const terms = [], bondTerms = [], excluded = new Set();
   const aromaticRings = aromaticCycles(atoms, bonds);
+  const cage = curvedCageAtoms(atoms, bonds);
   const aromaticEdges = new Set();
   const aromaticAngles = new Map();
   const aromaticOpenings = new Map();
@@ -187,16 +218,19 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     const target = volume(original, ...indices);
     return Math.abs(target) > 0.2 ? [{ indices, target, strength: 0.25 }] : [];
   });
-  for (const cycle of aromaticRings) for (let i = 0; i < cycle.length; i++)
+  for (const cycle of aromaticRings.filter(path => !path.every(i => cage.has(i)))) for (let i = 0; i < cycle.length; i++)
     torsions.push({ indices: Array.from({ length: 4 }, (_, offset) => cycle[(i + offset) % cycle.length]),
       target: 0, strength: 8 });
   const sp2 = sp2Centers(atoms, bonds, aromaticRings);
+  for (const index of cage) sp2.delete(index);
   const multipleCount = atoms.map(() => 0);
   for (const [a, b, order] of bonds) if (atoms[a] && atoms[b] && order >= 2) {
     multipleCount[a] += order === 3 ? 2 : 1;
     multipleCount[b] += order === 3 ? 2 : 1;
   }
-  const bondLength = (a, b, order) => aromaticEdges.has(pairKey(a, b)) ? 1.4 :
+  const bondLength = (a, b, order) => cage.has(a) && cage.has(b) ?
+    Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
+    aromaticEdges.has(pairKey(a, b)) ? 1.4 :
     (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
     (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
   for (const [a, b, order = 1] of bonds) {
@@ -226,6 +260,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
         target: 0, strength: 8 });
   }
   for (const [a, b] of planarBonds(atoms, bonds)) {
+    if (cage.has(a) && cage.has(b)) continue;
     if (aromaticEdges.has(pairKey(a, b))) continue;
     const left = neighbors[a].filter(([index]) => index !== b);
     const right = neighbors[b].filter(([index]) => index !== a);
@@ -263,7 +298,9 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
         sp2.has(center) ? attached.length === 3 && aromaticOpenings.has(center) ?
           (360 - aromaticOpenings.get(center)) / 2 : 120 :
         element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5);
-      const target = Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));
+      const target = cage.has(center) && cage.has(a) && cage.has(b) ?
+        Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
+        Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));
       terms.push([a, b, target, 60, false]);
       // A perfectly straight seed has zero transverse gradient for a bent angle.
       if (angle < 160 && (mobile[b] || mobile[a])) {
@@ -285,6 +322,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   }
   for (const b of moving) for (let a = 0; a < count; a++) {
     if (a === b || mobile[a] && a > b) continue;
+    if (cage.has(a) && cage.has(b)) continue;
     if (excluded.has(pairKey(a, b))) continue;
     if (Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) > 8) continue;
     terms.push([a, b, (vdw[atoms[a].element] || 1.7) + (vdw[atoms[b].element] || 1.7) - 0.7, 5, true]);

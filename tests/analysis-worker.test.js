@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { standaloneRing, fuseRing } from '../src/ligand-fragments.js';
 import { planarizeSp2Geometry, relaxAddedGeometry } from '../src/ligand-geometry.js';
 import { addAtomPosition } from '../src/ligand-edit.js';
@@ -15,6 +16,27 @@ const send = message => {
   return messages.at(-1);
 };
 const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+
+test('worker optimizes 5HKN fullerene near protein without distorting the cage', () => {
+  const { atoms, bonds, environment } = JSON.parse(
+    readFileSync(new URL('./fixtures/5hkn-60c.json', import.meta.url)));
+  const placed = atoms.map(atom => ({ ...atom, x: atom.x + 2 }));
+  send({ type: 'add', fastOnly: true, group: { id: 980, type: 'protein', atoms: environment } });
+  const result = send({ type: 'optimizeLigand', id: 981, atoms: placed, bonds, targetId: 980,
+    transforms: [{ id: 980, matrix: new Matrix4().toArray() }] }).result;
+  assert.ok(result);
+  assert.ok(result.before > 0);
+  assert.equal(result.after, 0);
+  const original = placed.map(atom => [atom.x, atom.y, atom.z]);
+  const maxBondChange = Math.max(...bonds.map(([a, b]) => Math.abs(
+    distance(result.positions[a], result.positions[b]) - distance(original[a], original[b]))));
+  assert.ok(maxBondChange < 0.1, `C60 bond changed ${maxBondChange.toFixed(3)} Å`);
+  let maxCageChange = 0;
+  for (let a = 0; a < original.length; a++) for (let b = a + 1; b < original.length; b++)
+    maxCageChange = Math.max(maxCageChange, Math.abs(
+      distance(result.positions[a], result.positions[b]) - distance(original[a], original[b])));
+  assert.ok(maxCageChange < 0.4, `C60 cage changed ${maxCageChange.toFixed(3)} Å`);
+});
 
 test('adding an atom relaxes its neighboring geometry in the worker', () => {
   const result = send({ type: 'addLigandAtom', atoms: [

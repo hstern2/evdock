@@ -1,9 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { standaloneRing, fuseRing, buildFragment } from '../src/ligand-fragments.js';
-import { planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry, sp2Centers } from '../src/ligand-geometry.js';
+import { curvedCageAtoms, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry, sp2Centers } from '../src/ligand-geometry.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const fullerene = JSON.parse(readFileSync(new URL('./fixtures/5hkn-60c.json', import.meta.url)));
+
+test('loaded 5HKN fullerene keeps its curved cage through geometry optimization', () => {
+  const { atoms, bonds } = fullerene;
+  assert.equal(curvedCageAtoms(atoms, bonds).size, 60);
+  for (const updated of [planarizeSp2Geometry(atoms, bonds), relaxLigandGeometry(atoms, bonds)]) {
+    const maxMove = Math.max(...updated.map((atom, i) => distance(atom, atoms[i])));
+    assert.ok(maxMove < 0.03, `C60 atom moved ${maxMove.toFixed(3)} Å`);
+  }
+});
+
+test('flat fused aromatics are not classified as curved cages', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const fused = fuseRing(ring.atoms, ring.bonds, 0, 1, 'phenyl');
+  assert.equal(curvedCageAtoms(fused.atoms, fused.bonds).size, 0);
+});
 function angle(atoms, a, center, b) {
   const first = [atoms[a].x - atoms[center].x, atoms[a].y - atoms[center].y, atoms[a].z - atoms[center].z];
   const second = [atoms[b].x - atoms[center].x, atoms[b].y - atoms[center].y, atoms[b].z - atoms[center].z];
