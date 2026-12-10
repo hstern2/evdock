@@ -12,6 +12,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | --- | --- |
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and press Enter. |
 | Open a file | Use the upload icon in the tool row for a PDB, CIF, mmCIF, or SDF file. Loading returns to Move. |
+| Export PDB | Use the download icon beside Upload to save all visible objects at their current positions as one PDB. |
 | Select / move | Click an object in the canvas or left list to select only it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |
 | Lasso selection | Choose Lasso, then drag a loop around objects. Shift adds to the selection. Move returns when you release. |
 | Box selection | Choose Box select, then drag a rectangle around objects. Shift adds to the selection. Move returns when you release. |

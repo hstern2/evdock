@@ -9,6 +9,7 @@ import { pegFragment, pegUnitsForDistance, ringTemplates } from './ligand-fragme
 import { isGroupHovered, nextSelection, nextMoleculeName } from './group-interaction.js';
 import { pointInPolygon } from './lasso.js';
 import { parsePdb } from './pdb.js';
+import { scenePdb } from './pdb-export.js';
 import { contactColors, contactStyles } from './contact-styles.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
@@ -30,7 +31,7 @@ document.getElementById('app').innerHTML = [
   '<input id="fetch-input" aria-label="Enter protein or molecule name, ID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES · Enter to load" placeholder="enter protein or molecule name, ID, or SMILES"><input id="upload-input" type="file" accept=".pdb,.cif,.mmcif,.sdf" hidden>',
   '<div id="search-results" hidden></div>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><button id="box-mode" aria-pressed="false" title="Box select · Drag a rectangle around objects; Shift adds" aria-label="Box select" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="2 2"/><path d="m16 21 2-2 2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><span class="separator" aria-hidden="true"></span><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><button id="box-mode" aria-pressed="false" title="Box select · Drag a rectangle around objects; Shift adds" aria-label="Box select" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="2 2"/><path d="m16 21 2-2 2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="export-pdb" title="Export visible objects as PDB" aria-label="Export visible objects as PDB" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m0 0-5-5m5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button></section>',
   '<section class="edit-toolbar" role="toolbar" aria-label="Edit tools"><div class="element-tools">',
   '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order; click atom to add carbon · Click or drag space to draw ethane" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
   ...atomTools.map(element => `<button data-element="${element}" title="Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
@@ -814,6 +815,33 @@ function ligandGraph(group) {
     center: [...group.center], transform: transform(group)
   };
 }
+function downloadText(text, filename, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function exportPdb() {
+  if (loadCount || gesture || optimizationPending) return;
+  try {
+    const structures = visibleGroups().map(group => {
+      const bonds = group.type === 'ligand' ? group.component.structure.bondStore : null;
+      const store = group.component.structure.atomStore;
+      return { type: group.type, atoms: group.atoms.map((atom, i) => {
+        const point = world(group, atom);
+        return { line: atom.line, element: atom.element, formalCharge: store.formalCharge?.[i] || 0,
+          x: point.x, y: point.y, z: point.z };
+      }), bonds: bonds && Array.from({ length: bonds.count }, (_, i) =>
+        [bonds.atomIndex1[i], bonds.atomIndex2[i], bonds.bondOrder[i] || 1]) };
+    });
+    downloadText(scenePdb(structures), 'evdock.pdb', 'chemical/x-pdb');
+    status('');
+  } catch (error) { status(error.message); }
+}
 function exportLigand(group) {
   try {
     const graph = ligandGraph(group);
@@ -821,16 +849,9 @@ function exportLigand(group) {
       const point = world(group, atom);
       return { ...atom, x: point.x, y: point.y, z: point.z };
     });
-    const blob = new Blob([ligandSdf(atoms, graph.bonds, group.name)],
-      { type: 'chemical/x-mdl-sdfile' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${group.name.replace(/\.sdf$/i, '').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 80) || 'molecule'}.sdf`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    downloadText(ligandSdf(atoms, graph.bonds, group.name),
+      `${group.name.replace(/\.sdf$/i, '').replace(/[^a-z0-9._-]+/gi, '_').slice(0, 80) || 'molecule'}.sdf`,
+      'chemical/x-mdl-sdfile');
   } catch (error) { status(error.message); }
 }
 function heavyGraph(graph) {
@@ -2153,6 +2174,7 @@ function updateHistoryButtons() {
   $('lasso-mode').disabled = locked || visibleGroups().length === 0;
   $('box-mode').disabled = locked || visibleGroups().length === 0;
   $('upload').disabled = locked;
+  $('export-pdb').disabled = locked || visibleGroups().length === 0;
   document.querySelectorAll('.edit-toolbar button, #erase-mode').forEach(button => {
     button.disabled = locked;
   });
@@ -2916,6 +2938,7 @@ function loadQuery() {
   });
 }
 $('upload').addEventListener('click', () => $('upload-input').click());
+$('export-pdb').addEventListener('click', exportPdb);
 $('upload-input').addEventListener('change', event => {
   const file = event.target.files?.[0];
   event.target.value = '';

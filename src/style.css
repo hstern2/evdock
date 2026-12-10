@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
 html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; font: 13px/1.4 Arial, Helvetica, sans-serif; color: #263541; background: white; }
 .shell { display: flex; width: 100%; height: 100vh; }
-aside { width: 330px; flex: none; overflow: auto; background: #f7f9fb; border-right: 1px solid #d8e1e8; }
+aside { width: 370px; flex: none; overflow: auto; background: #f7f9fb; border-right: 1px solid #d8e1e8; }
 h1 { margin: 0; padding: 18px 16px 14px; font-size: 20px; color: #16344b; }
 section { padding: 14px 16px; border-top: 1px solid #e3e9ed; }
 button { border: 1px solid #b9cbd8; color: #25445c; background: white; border-radius: 5px; padding: 7px 10px; font: inherit; cursor: pointer; }
@@ -37,7 +37,7 @@ button:disabled:hover { background: white; }
 .toolbar button { display: grid; place-items: center; flex: none; width: 32px; height: 31px; padding: 5px; }
 .toolbar svg { display: block; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #move-mode svg { width: 22px; height: 22px; stroke-width: 1.5; }
-.toolbar .separator { width: 1px; height: 23px; margin: 0 2px; background: #d8e1e8; }
+.toolbar .separator { width: 1px; height: 23px; margin: 0 1px; background: #d8e1e8; }
 .toolbar button.active { background: #f2ece4; border-color: #b38a5c; color: #71573a; }
 .edit-toolbar button.active { background: #f2ece4; border-color: #b38a5c; color: #71573a; }
 .edit-toolbar { padding-top: 8px; padding-bottom: 8px; }
@@ -114,4 +114,7 @@ main { position: relative; min-width: 0; flex: 1; background: white; }
   .shell { flex-direction: column; }
   aside { width: 100%; max-height: 40vh; border-right: 0; border-bottom: 1px solid #d8e1e8; }
   main { min-height: 0; }
+}
+@media (max-width: 360px) {
+  .toolbar { flex-wrap: wrap; }
 }
