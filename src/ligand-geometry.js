@@ -77,6 +77,22 @@ export function hasDistortedAromaticBonds(atoms, bonds, tolerance = 0.04) {
       atoms[a].z - atoms[b].z) - 1.4) > tolerance);
 }
 
+export function hasDistortedBondLengths(atoms, bonds, tolerance = 0.08) {
+  const cage = curvedCageAtoms(atoms, bonds);
+  const aromaticEdges = new Set(aromaticCycles(atoms, bonds).flatMap(cycle =>
+    cycle.map((index, i) => pairKey(index, cycle[(i + 1) % cycle.length]))));
+  for (const [a, b, order = 1] of bonds) {
+    if (!atoms[a] || !atoms[b] || cage.has(a) && cage.has(b)) continue;
+    const key = pairKey(a, b);
+    const ideal = aromaticEdges.has(key) ? 1.4 :
+      (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
+      (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
+    if (Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y,
+      atoms[a].z - atoms[b].z) - ideal) > tolerance) return true;
+  }
+  return false;
+}
+
 function planarBonds(atoms, bonds) {
   const carbonyl = new Set();
   const result = [];
@@ -320,6 +336,11 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       }
     }
   }
+  // The coarse repulsion is for more distant pairs. Bonded 1–4 pairs have
+  // constrained geometry already and can be naturally close in bridged rings.
+  for (let a = 0; a < count; a++) for (const [first] of neighbors[a])
+    for (const [second] of neighbors[first]) for (const [third] of neighbors[second])
+      excluded.add(pairKey(a, third));
   for (const b of moving) for (let a = 0; a < count; a++) {
     if (a === b || mobile[a] && a > b) continue;
     if (cage.has(a) && cage.has(b)) continue;

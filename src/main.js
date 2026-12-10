@@ -10,6 +10,7 @@ import { isGroupHovered, nextSelection, nextMoleculeName } from './group-interac
 import { pointInPolygon } from './lasso.js';
 import { parsePdb } from './pdb.js';
 import { scenePdb } from './pdb-export.js';
+import { localMoleculeInfo, lookupMolecule, moleculeKey } from './molecule-info.js';
 import { contactColors, contactStyles } from './contact-styles.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
@@ -300,6 +301,8 @@ let hoveredPpi = null;
 let hoveredPpiSource = null;
 const ppiCards = new Map();
 let selected = new Set();
+let openInfoGroup = null;
+const moleculeLookups = new Map();
 let selectionMode = null;
 let selectionStroke = null;
 let suppressMoveClick = false;
@@ -381,6 +384,103 @@ function renameGroup(group, name) {
   renderGroups();
   return true;
 }
+
+function moleculeLookup(group, graph, key) {
+  const ccdId = key === group.ccdKey ? group.ccdId : null;
+  const lookupKey = `${key}|${ccdId || ''}`;
+  if (!moleculeLookups.has(lookupKey)) {
+    const promise = lookupMolecule(graph, ccdId).catch(error => {
+      moleculeLookups.delete(lookupKey);
+      throw error;
+    });
+    moleculeLookups.set(lookupKey, promise);
+    if (moleculeLookups.size > 40) moleculeLookups.delete(moleculeLookups.keys().next().value);
+  }
+  return moleculeLookups.get(lookupKey);
+}
+
+function scheduleMoleculeName(group) {
+  if (!group.drawnNumber || group.renamed) return;
+  const graph = ligandGraph(group), key = moleculeKey(graph);
+  if (group.autoNameKey === key) return;
+  group.autoNameKey = key;
+  group.name = `molecule ${group.drawnNumber}`;
+  clearTimeout(group.autoNameTimer);
+  group.autoNameTimer = setTimeout(() => {
+    if (!groups.includes(group) || group.renamed || group.autoNameKey !== key) return;
+    moleculeLookup(group, graph, key).then(record => {
+      if (!groups.includes(group) || group.renamed || group.autoNameKey !== key ||
+          record.source !== 'Structure match' || !record.Title || record.Title.length > 48) return;
+      group.name = record.Title;
+      renderGroups();
+    }).catch(() => {});
+  }, 800);
+}
+
+function renderMoleculeInfo(group, panel) {
+  let graph;
+  try { graph = ligandGraph(group); }
+  catch (error) { panel.textContent = error.message; return; }
+  const key = moleculeKey(graph);
+  const local = localMoleculeInfo(graph, { inferHydrogens: group.sourceFormat === 'sdf' });
+  const summary = document.createElement('div');
+  const identity = document.createElement('div');
+  identity.className = 'molecule-info-primary';
+  identity.textContent = local.formula ?
+    `${local.formula} · MW ${local.molecularWeight.toFixed(2)} g/mol` :
+    `Elements ${local.composition}`;
+  const counts = document.createElement('div');
+  counts.textContent = `${local.heavyAtoms} heavy atoms · ${local.heteroAtoms} heteroatoms · charge ${local.charge > 0 ? '+' : ''}${local.charge}`;
+  summary.append(identity, counts);
+  summary.title = local.formula ? 'Formula and average molecular weight use normal implicit hydrogen valences' :
+    `Explicit atoms: ${local.composition} · ${local.bonds} bonds`;
+  const details = document.createElement('div');
+  details.textContent = 'Looking up structure…';
+  panel.replaceChildren(summary, details);
+  moleculeLookup(group, graph, key).then(record => {
+    if (!panel.isConnected || moleculeKey(ligandGraph(group)) !== key) return;
+    details.replaceChildren();
+    const line = document.createElement('div');
+    line.textContent = record.CID ? `PubChem: ${record.Title || `CID ${record.CID}`} · CID ${record.CID}${record.source === 'Connectivity match' ? ' · connectivity only' : ''}` :
+      'PubChem: no structure match · novelty undetermined';
+    line.title = record.source;
+    details.append(line);
+    if (record.ccdName) {
+      const reference = document.createElement('div');
+      reference.textContent = `PDB ligand: ${record.ccdName}`;
+      details.append(reference);
+    }
+    if (record.MolecularFormula) {
+      const values = document.createElement('div');
+      values.textContent = [record.MolecularFormula && record.MolecularFormula !== local.formula &&
+        `PubChem formula ${record.MolecularFormula}`,
+        record.MolecularWeight && (local.molecularWeight === null ||
+          Math.abs(Number(record.MolecularWeight) - local.molecularWeight) > 0.1) &&
+          `PubChem MW ${record.MolecularWeight} g/mol`,
+        Number.isFinite(record.XLogP) && `XLogP ${record.XLogP}`,
+        Number.isFinite(record.TPSA) && `TPSA ${record.TPSA} Å²`]
+        .filter(Boolean).join(' · ');
+      if (values.textContent) details.append(values);
+    }
+    const links = document.createElement('div');
+    links.className = 'molecule-info-links';
+    for (const [label, url] of [
+      ['PubChem', record.CID && `https://pubchem.ncbi.nlm.nih.gov/compound/${record.CID}`],
+      ['PDB ligand', record.ccdId && `https://www.rcsb.org/ligand/${record.ccdId}`],
+      ['Wikipedia', record.wikipedia]
+    ]) if (url) {
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.textContent = label + ' ↗';
+      links.append(anchor);
+    }
+    if (links.childNodes.length) details.append(links);
+  }).catch(() => {
+    if (panel.isConnected) details.textContent = 'Lookup unavailable. Close and reopen to retry.';
+  });
+}
 function stickColor(group, element) {
   return new Color(heteroColors[element] || groupColor(group)).convertLinearToSRGB();
 }
@@ -404,7 +504,11 @@ function colorGroup(group) {
 function updatePointerCursor() {
   const canvas = stage.viewer.renderer.domElement;
   if (gesture) { canvas.style.cursor = gesture.kind === 'move' ? 'move' : 'grabbing'; return; }
-  if (drawCandidate) { canvas.style.cursor = drawCandidate.pegTarget ? 'pointer' : 'crosshair'; return; }
+  if (drawCandidate) {
+    canvas.style.cursor = drawCandidate.pegTarget || drawCandidate.endpoint?.valid ? 'pointer' :
+      drawCandidate.endpoint ? 'not-allowed' : 'crosshair';
+    return;
+  }
   if (pointerState.shift || pointerState.ctrl || pointerState.buttons & 2) { canvas.style.cursor = 'move'; return; }
   if (pointerState.buttons & 4 || pointerState.buttons & 1 && !editGroup && !drawMode) {
     canvas.style.cursor = 'grabbing'; return;
@@ -611,6 +715,7 @@ function showEditPreview(target) {
 function positionEditPreview() {
   const atomMarker = $('edit-atom-preview'), bondMarker = $('edit-bond-preview');
   atomMarker.classList.toggle('connect', !!editPreview?.connect);
+  atomMarker.classList.toggle('blocked', !!editPreview?.blocked);
   atomMarker.hidden = true;
   bondMarker.hidden = true;
   const target = editPreview;
@@ -1083,8 +1188,8 @@ function connectLigandAtoms(group, firstPickedIndex, secondPickedIndex) {
     status('Choose two unbonded atoms with free valence in the same ligand.');
     return;
   }
-  if (world(group, heavy.atoms[start]).distanceTo(world(group, heavy.atoms[end])) > 4.5) {
-    status('Ring ends need to be within 4.5 Å.');
+  if (world(group, heavy.atoms[start]).distanceTo(world(group, heavy.atoms[end])) > 6) {
+    status('Ring ends need to be within 6 Å.');
     return;
   }
   const worldAtoms = heavy.atoms.map(atom => {
@@ -1481,6 +1586,7 @@ function nextLigandOptimization() {
     const input = ligandInput(group);
     if (!input) { ligandOptimization.unavailable++; continue; }
     analysis.postMessage({ type: 'optimizeLigand', revision: ligandOptimization.revision, id: group.id, targetId,
+      relaxInternal: group.sourceFormat === 'sdf',
       ...input, transforms: visibleGroups().map(item => ({ id: item.id, matrix: item.component.matrix.toArray() })) });
     return;
   }
@@ -1804,6 +1910,7 @@ function renderGroups() {
   }
   $('groups').replaceChildren();
   for (const group of groups) {
+    if (group.type === 'ligand') scheduleMoleculeName(group);
     const row = document.createElement('div');
     row.className = 'group' + (group.hidden ? ' is-hidden' : '') + (selected.has(group) ? ' selected' : '');
     row.dataset.type = group.type;
@@ -1881,6 +1988,18 @@ function renderGroups() {
     visibility.addEventListener('click', () => toggleVisibility(group));
     row.append(badge, label, visibility);
     if (group.type === 'ligand') {
+      const infoButton = document.createElement('button');
+      infoButton.className = 'group-icon group-info-button';
+      infoButton.type = 'button';
+      infoButton.title = `Info · Atom details, PubChem properties, Wikipedia link for ${group.name}`;
+      infoButton.setAttribute('aria-label', infoButton.title);
+      infoButton.setAttribute('aria-expanded', String(openInfoGroup === group));
+      infoButton.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5M10 6h.01"/></svg>';
+      infoButton.addEventListener('click', () => {
+        openInfoGroup = openInfoGroup === group ? null : group;
+        renderGroups();
+      });
+      row.append(infoButton);
       const exportButton = document.createElement('button');
       exportButton.className = 'group-icon group-export';
       exportButton.type = 'button';
@@ -1917,6 +2036,13 @@ function renderGroups() {
       row.append(details);
       group.ligandValues = values;
       group.optimizeButton = button;
+      if (openInfoGroup === group) {
+        const panel = document.createElement('div');
+        panel.className = 'molecule-info';
+        row.append(panel);
+        // The panel is attached before the promise resolves.
+        queueMicrotask(() => { if (panel.isConnected) renderMoleculeInfo(group, panel); });
+      }
     }
     $('groups').append(row);
   }
@@ -2035,6 +2161,7 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
         } else group.name = sourceName.replace(/\.sdf\b/i, '');
       }
       group.source = source;
+      group.sourceFormat = format;
       group.paletteSlot = colorSlot;
       group.id = ++groupId;
       group.hidden = false;
@@ -2051,6 +2178,10 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
         group.bondsByResidue.get(bond.residue).push(bond);
       }
       await mountGroup(group);
+      if (group.type === 'ligand' && format !== 'sdf') {
+        group.ccdId = group.atoms[0].line.slice(17, 20).trim().toUpperCase();
+        group.ccdKey = moleculeKey(ligandGraph(group));
+      }
       added.push(group);
     }
     await waitForViewer();
@@ -2629,6 +2760,31 @@ function pegEndpointAt(candidate, event) {
       !canGrow(graph.atoms, graph.bonds, target, 1, last)) return null;
   return { ...nearest, heavyIndex: target };
 }
+function drawEndpointAt(candidate, event) {
+  if (!candidate.group) return null;
+  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
+  const target = editTarget(stage.pickingControls.pick(x, y), x, y);
+  if (target?.kind !== 'atom' || target.group === candidate.group && target.index === candidate.index)
+    return null;
+  try {
+    candidate.endpointGraphs ||= new Map();
+    const graphFor = group => {
+      if (!candidate.endpointGraphs.has(group))
+        candidate.endpointGraphs.set(group, heavyGraph(ligandGraph(group)));
+      return candidate.endpointGraphs.get(group);
+    };
+    const source = graphFor(candidate.group), destination = graphFor(target.group);
+    const a = source.index.get(candidate.index), b = destination.index.get(target.index);
+    if (a === undefined || b === undefined) return null;
+    const valid = candidate.group === target.group ?
+      canCloseRing(source.atoms, source.bonds, a, b, 1) &&
+        world(candidate.group, source.atoms[a]).distanceTo(world(target.group, destination.atoms[b])) <= 6 :
+      canGrow(source.atoms, source.bonds, a, 1, destination.atoms[b].element) &&
+        canGrow(destination.atoms, destination.bonds, b, 1, source.atoms[a].element);
+    return { ...target, valid };
+  } catch { return null; }
+}
 function pegDrag(candidate, event) {
   if (!candidate.pegOrigin) return null;
   const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
@@ -2740,6 +2896,7 @@ window.addEventListener('pointermove', event => {
   if (Math.hypot(dx, dy) < 6) { preview.hidden = true; clearPegPreview(); return; }
   const rect = $('viewport').getBoundingClientRect();
   if (editTool === 'peg') {
+    candidate.endpoint = null;
     candidate.pegTarget = pegEndpointAt(candidate, event);
     showEditPreview(candidate.pegTarget ? { ...candidate.pegTarget, connect: true } : null);
     const drag = pegDrag(candidate, event);
@@ -2749,17 +2906,27 @@ window.addEventListener('pointermove', event => {
     preview.style.top = `${event.clientY - rect.top + 12}px`;
     updatePegPreview(candidate, drag);
   } else {
+    candidate.endpoint = drawEndpointAt(candidate, event);
+    showEditPreview(candidate.endpoint ? { ...candidate.endpoint,
+      connect: candidate.endpoint.valid, blocked: !candidate.endpoint.valid } : null);
+    const endpoint = candidate.endpoint?.valid ? candidate.endpoint : null;
+    const point = endpoint && stage.viewerControls.getPositionOnCanvas(
+      world(endpoint.group, endpoint.group.atoms[endpoint.index]));
+    const endX = point ? rect.left + point.x : event.clientX;
+    const endY = point ? rect.bottom - point.y : event.clientY;
     preview.dataset.peg = '';
+    preview.dataset.connection = candidate.endpoint ? candidate.endpoint.valid ? 'valid' : 'blocked' : '';
     preview.style.left = `${candidate.x - rect.left}px`;
     preview.style.top = `${candidate.y - rect.top}px`;
-    preview.style.width = `${Math.hypot(dx, dy)}px`;
-    preview.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    preview.style.width = `${Math.hypot(endX - candidate.x, endY - candidate.y)}px`;
+    preview.style.transform = `rotate(${Math.atan2(endY - candidate.y, endX - candidate.x)}rad)`;
   }
   preview.hidden = false;
 }, true);
 window.addEventListener('pointerup', event => {
   const candidate = drawCandidate;
-  const endpoint = candidate && editTool === 'peg' ? pegEndpointAt(candidate, event) : null;
+  const endpoint = candidate && editTool === 'peg' ? pegEndpointAt(candidate, event) :
+    candidate ? drawEndpointAt(candidate, event) : null;
   drawCandidate = null;
   $('draw-preview').hidden = true;
   clearPegPreview();
@@ -2780,7 +2947,7 @@ window.addEventListener('pointerup', event => {
       peg?.path || null);
     return;
   }
-  if (endpoint) {
+  if (endpoint && editTool === 'peg') {
     candidate.pegTarget = endpoint;
     const peg = pegDrag(candidate, event);
     if (peg) bridgePeg(candidate, endpoint.group, endpoint.index, peg);
@@ -2799,14 +2966,12 @@ window.addEventListener('pointerup', event => {
     status('Cannot connect PEG to this atom.');
     return;
   }
-  if (editTool !== 'peg' && targetGroup === candidate.group &&
-      Number.isInteger(target?.index) && target.index !== candidate.index) {
-    connectLigandAtoms(candidate.group, candidate.index, target.index);
+  if (editTool !== 'peg' && endpoint?.group === candidate.group) {
+    connectLigandAtoms(candidate.group, candidate.index, endpoint.index);
     return;
   }
-  if (editTool !== 'peg' && targetGroup?.type === 'ligand' &&
-      targetGroup !== candidate.group && Number.isInteger(target?.index)) {
-    connectLigandGroups(candidate.group, candidate.index, targetGroup, target.index);
+  if (editTool !== 'peg' && endpoint) {
+    connectLigandGroups(candidate.group, candidate.index, endpoint.group, endpoint.index);
     return;
   }
   if (targetGroup && targetGroup !== candidate.group) return;

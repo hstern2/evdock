@@ -199,7 +199,7 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
     canCloseRing(atoms, bonds, start, end, order))) return null;
   const ideal = bondLength(atoms[start].element, atoms[end].element) -
     (order === 3 ? 0.23 : order === 2 ? 0.12 : 0);
-  if (length(xyz(atoms[start]), xyz(atoms[end])) > 4.5) return null;
+  if (length(xyz(atoms[start]), xyz(atoms[end])) > 6) return null;
   const origin = Float64Array.from(atoms.flatMap(atom => xyz(atom)));
   const coords = origin.slice();
   const changed = (a, b) => a === start && b === end || a === end && b === start;
@@ -229,9 +229,12 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
       excluded.add(pairKey(i, j));
     }
   }
+  for (let a = 0; a < atoms.length; a++) for (const first of adjacent[a])
+    for (const second of adjacent[first]) for (const third of adjacent[second])
+      excluded.add(pairKey(a, third));
   const internal = [];
   for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++)
-    if (!excluded.has(pairKey(i, j))) internal.push([i, j,
+    if (!excluded.has(pairKey(i, j)) && length(xyz(atoms[i]), xyz(atoms[j])) < 8) internal.push([i, j,
       (radii[atoms[i].element] || 1.7) + (radii[atoms[j].element] || 1.7) - 0.55]);
   const nearby = environment.filter(atom => Math.min(length(xyz(atom), xyz(atoms[start])),
     length(xyz(atom), xyz(atoms[end]))) < 8);

@@ -24,7 +24,13 @@ button:disabled:hover { background: white; }
 .group-rename { flex: 1; min-width: 0; height: 24px; padding: 2px 4px; border: 1px solid #7ba7c0; border-radius: 3px; font: inherit; }
 .group-icon { width: 24px; height: 24px; flex: none; border: 0; padding: 2px; background: transparent; color: #78909c; }
 .group-icon svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.group-visibility:hover, .group-visibility:focus-visible, .group-export:hover, .group-export:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
+.group-visibility:hover, .group-visibility:focus-visible, .group-export:hover, .group-export:focus-visible, .group-info-button:hover, .group-info-button:focus-visible { background: #eaf4fa; color: #11649c; outline: none; }
+.group-info-button[aria-expanded="true"] { color: #11649c; background: #eaf4fa; }
+.molecule-info { flex-basis: 100%; display: grid; gap: 4px; padding: 6px 7px; border: 1px solid #dce7ed; border-radius: 4px; background: white; color: #536d7e; font-size: 11px; overflow-wrap: anywhere; }
+.molecule-info-primary { color: #28455a; }
+.molecule-info-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.molecule-info a { color: #11649c; text-decoration: none; }
+.molecule-info a:hover { text-decoration: underline; }
 .group-delete:hover, .group-delete:focus-visible { background: #fde9e6; color: #b74337; outline: none; }
 .badge { width: 16px; height: 16px; flex: none; padding: 0; border: 0; line-height: 16px; border-radius: 3px; text-align: center; color: white; font-size: 9px; font-weight: bold; background: #527d9d; }
 .badge:hover, .badge:focus-visible { background: #315d7e; }
@@ -68,10 +74,15 @@ button:disabled:hover { background: white; }
 #edit-preview { position: absolute; inset: 0; pointer-events: none; }
 #edit-atom-preview { position: absolute; width: 20px; height: 20px; border: 2px solid #ef9b27; border-radius: 50%; background: #ef9b2730; box-shadow: 0 0 6px #ef9b27; transform: translate(-50%, -50%); }
 #edit-atom-preview.connect { border-color: #22a778; background: #22a77842; box-shadow: 0 0 0 3px #22a77855, 0 0 10px #22a778; }
+#edit-atom-preview.blocked { border-color: #bb5545; background: #bb554530; box-shadow: 0 0 6px #bb5545; }
 #edit-bond-preview { position: absolute; height: 6px; border-radius: 4px; background: #ef9b27a6; box-shadow: 0 0 6px #ef9b27; transform-origin: left center; }
 #edit-atom-preview[hidden], #edit-bond-preview[hidden] { display: none; }
 #draw-preview { position: absolute; height: 2px; background: #d77818; transform-origin: left center; pointer-events: none; box-shadow: 0 0 2px white; }
 #draw-preview::after { content: ''; position: absolute; right: -5px; top: -4px; width: 10px; height: 10px; border: 2px solid #d77818; border-radius: 50%; background: white; }
+#draw-preview[data-connection="valid"] { background: #22a778; }
+#draw-preview[data-connection="valid"]::after { border-color: #22a778; }
+#draw-preview[data-connection="blocked"] { background: #bb5545; }
+#draw-preview[data-connection="blocked"]::after { border-color: #bb5545; }
 #draw-preview[data-peg^="PEG"] { height: 0; background: none; box-shadow: none; transform: none !important; }
 #draw-preview[data-peg^="PEG"]::after { display: none; }
 #draw-preview[data-peg^="PEG"]::before { content: attr(data-peg); position: absolute; left: 0; top: 0; padding: 1px 3px; border-radius: 3px; background: white; color: #885018; font-size: 11px; font-weight: 600; white-space: nowrap; }

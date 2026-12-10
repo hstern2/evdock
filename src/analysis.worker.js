@@ -3,7 +3,7 @@ import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
-import { hasDistortedAromaticBonds, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
+import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
 
 const groups = new Map();
@@ -378,7 +378,9 @@ self.onmessage = event => {
     const distorted = projected.some((atom, i) =>
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
         atom.z - message.atoms[i].z) > 0.05);
-    const needsInternalRelax = distorted || hasDistortedAromaticBonds(projected, message.bonds);
+    const needsInternalRelax = distorted || hasDistortedAromaticBonds(projected, message.bonds) ||
+      message.relaxInternal && message.atoms.length <= 24 &&
+      hasDistortedBondLengths(projected, message.bonds);
     const planarAtoms = needsInternalRelax ?
       relaxLigandGeometry(projected, message.bonds) : projected;
     const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { standaloneRing, fuseRing } from '../src/ligand-fragments.js';
 import { planarizeSp2Geometry, relaxAddedGeometry } from '../src/ligand-geometry.js';
-import { addAtomPosition } from '../src/ligand-edit.js';
+import { addAtomPosition, closeRingGeometry } from '../src/ligand-edit.js';
 import { Matrix4 } from 'three';
 
 const messages = [];
@@ -138,6 +138,47 @@ test('worker closes a one-carbon bridge across cyclohexane', () => {
     bonds: [...ring.bonds, [0, 6, 1]], start: 6, end: 3, order: 1 });
   assert.equal(result.positions.length, 7);
   assert.ok(Math.abs(distance(result.positions[6], result.positions[3]) - 1.54) < 0.1);
+});
+
+test('Optimize relaxes a strained bridgehead while clearing a nearby protein clash', () => {
+  const ring = standaloneRing('cyclohexyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const base = relaxAddedGeometry(ring.atoms, ring.bonds, 0, [],
+    { size: 6, aromatic: false, start: 0 });
+  const point = addAtomPosition(base, ring.bonds, 0, 'C', [], 1, [0, 0, 1]);
+  const bonds = [...ring.bonds, [0, 6, 1]];
+  const placed = [...base, { x: point[0], y: point[1], z: point[2], element: 'C' }];
+  const closed = closeRingGeometry(placed, bonds, 6, 3);
+  assert.ok(closed);
+  const atoms = placed.map((atom, i) => ({ ...atom, x: closed[i][0], y: closed[i][1], z: closed[i][2] }));
+  bonds.push([6, 3, 1]);
+  send({ type: 'add', fastOnly: true, group: { id: 990, type: 'protein', atoms: [
+    { x: 0, y: 0, z: 3, element: 'C' }
+  ] } });
+  const result = send({ type: 'optimizeLigand', id: 991, relaxInternal: true,
+    atoms, bonds, targetId: 990,
+    transforms: [{ id: 990, matrix: new Matrix4().toArray() }] }).result;
+  assert.ok(result);
+  assert.equal(result.after, 0);
+  const maxBondError = Math.max(...bonds.map(([a, b]) =>
+    Math.abs(distance(result.positions[a], result.positions[b]) - 1.54)));
+  assert.ok(maxBondError < 0.08, `bridge bond error ${maxBondError.toFixed(3)} Å`);
+});
+
+test('long PEG bridge still joins two aromatic ends', () => {
+  const first = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const second = standaloneRing('phenyl', [40, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const atoms = [...first.atoms, ...second.atoms];
+  const bonds = [...first.bonds, ...second.bonds.map(([a, b, order]) => [a + 6, b + 6, order])];
+  const path = [[atoms[0].x, atoms[0].y, atoms[0].z],
+    [atoms[6].x, atoms[6].y, atoms[6].z]];
+  const result = send({ type: 'bridgePeg', bId: 992, atoms, bonds,
+    anchor: 0, target: 6, repeats: 10, preferred: [1, 0, 0],
+    pegSide: [0, 1, 0], pegPath: path }).result;
+  assert.ok(result);
+  assert.equal(result.atoms.length, 43);
+  assert.equal(result.bonds.length, 44);
+  assert.equal(result.bonds.at(-1)[1], 6);
+  assert.ok(result.atoms.every(atom => [atom.x, atom.y, atom.z].every(Number.isFinite)));
 });
 
 test('a lone cyclohexane has no interface contacts or clashes', () => {
