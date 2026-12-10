@@ -415,7 +415,7 @@ function updatePointerCursor() {
       canvas.style.cursor = ringTemplates[editTool] ? 'copy' : editTool === 'bond' ? 'pointer' : 'not-allowed';
       return;
     }
-    canvas.style.cursor = editPreview?.kind === 'atom' && !ringTemplates[editTool] ? 'pointer' : 'crosshair';
+    canvas.style.cursor = editPreview?.kind === 'atom' ? 'pointer' : 'crosshair';
     return;
   }
   canvas.style.cursor = 'grab';
@@ -449,10 +449,6 @@ stage.signals.hovered.add(pick => {
     const group = groups.find(item => item.component === pick?.component) || null;
     if (group === hovered) updatePointerCursor();
     else hoverGroup(group);
-    if (!(drawCandidate && editTool === 'peg')) {
-      const target = editGroup || drawMode ? editTarget(pick) : null;
-      showEditPreview(target);
-    }
   }
 });
 function pointSegmentDistance2(px, py, ax, ay, bx, by) {
@@ -578,17 +574,31 @@ function setSegment(mesh, index, start, end) {
 function editTarget(pick, x = stage.mouseObserver.canvasPosition.x, y = stage.mouseObserver.canvasPosition.y) {
   const picked = groups.find(item => item.component === pick?.component);
   const group = picked || (!pick?.component ? editGroup : null);
-  if (group?.type !== 'ligand') return null;
+  if (pick?.component && picked?.type !== 'ligand' || !group && !drawMode) return null;
   // NGL's atom pick follows the rendered sphere, including its edge at any zoom.
-  if (Number.isInteger(pick?.atom?.index) && group.atoms[pick.atom.index])
+  if (Number.isInteger(pick?.atom?.index) && group?.atoms[pick.atom.index])
     return { group, kind: 'atom', index: pick.atom.index };
   const atom = pick?.closestBondAtom;
   let atomDistance2 = Infinity;
-  if (Number.isInteger(atom?.index) && group.atoms[atom.index]) {
+  if (Number.isInteger(atom?.index) && group?.atoms[atom.index]) {
     const point = stage.viewerControls.getPositionOnCanvas(world(group, group.atoms[atom.index]));
     atomDistance2 = (point.x - x) ** 2 + (point.y - y) ** 2;
     if (atomDistance2 <= 6 ** 2) return { group, kind: 'atom', index: atom.index };
   }
+  let nearest = null, nearestDistance2 = 10 ** 2;
+  const candidates = picked ? [picked] : visibleGroups().filter(item => item.type === 'ligand');
+  for (const item of candidates) for (let index = 0; index < item.atoms.length; index++) {
+    const pointAtom = item.atoms[index];
+    if (pointAtom.element === 'H' || pointAtom.element === 'D') continue;
+    const point = stage.viewerControls.getPositionOnCanvas(world(item, pointAtom));
+    const d2 = (point.x - x) ** 2 + (point.y - y) ** 2;
+    if (d2 < nearestDistance2) {
+      nearestDistance2 = d2;
+      nearest = { group: item, kind: 'atom', index };
+    }
+  }
+  if (nearest) return nearest;
+  if (!group) return null;
   const bond = nearbyLigandBond(group, x, y);
   if (bond) return bondAt(group, bond[0], bond[1]);
   return atomDistance2 <= 12 ** 2 ? { group, kind: 'atom', index: atom.index } : null;
@@ -2405,6 +2415,7 @@ function endGesture(event) {
   event.preventDefault(); event.stopPropagation();
 }
 let cursorFrame = 0;
+let cursorPoint = null;
 const canvas = stage.viewer.renderer.domElement;
 const lassoLayer = $('lasso-layer');
 function lassoPoint(event) {
@@ -2489,15 +2500,22 @@ canvas.addEventListener('click', event => {
 });
 canvas.addEventListener('pointermove', event => {
   if (event.pointerType === 'touch') return;
+  cursorPoint = [event.clientX, event.clientY];
   pointerState.buttons = event.buttons;
   pointerState.shift = event.shiftKey;
   pointerState.ctrl = event.ctrlKey;
   if (!cursorFrame) cursorFrame = requestAnimationFrame(() => {
     cursorFrame = 0;
-    updatePointerCursor();
+    if (cursorPoint && (editGroup || drawMode) && !drawCandidate && !gesture &&
+        !loadCount && !optimizationPending) {
+      const rect = canvas.getBoundingClientRect();
+      const x = cursorPoint[0] - rect.left, y = rect.bottom - cursorPoint[1];
+      showEditPreview(editTarget(stage.pickingControls.pick(x, y), x, y));
+    } else updatePointerCursor();
   });
 });
 canvas.addEventListener('pointerleave', () => {
+  cursorPoint = null;
   pointerState.buttons = 0;
   showEditPreview(null);
   updatePointerCursor();
