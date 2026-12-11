@@ -150,7 +150,10 @@ export function matchRingBondOrder(atoms, bonds, targetEdge, requestedOrder) {
       result[edge][2] = 2;
       mask ^= (1 << first) | (1 << other);
     }
-    return result;
+    // The matching only covers atoms that already carry a ring double bond, so it can
+    // leave the clicked bond untouched (e.g. a second, non-adjacent bond in cyclohexane).
+    // Return null so the caller falls back to a plain order change.
+    return result[targetEdge][2] === requestedOrder ? result : null;
   }
   return null;
 }

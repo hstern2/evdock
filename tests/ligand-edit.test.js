@@ -175,3 +175,15 @@ test('heteroaromatic and fused rings respect ring chemistry', () => {
   assert.ok(shiftedPart);
   assert.ok(shiftedPart.slice(6).every(([, , order]) => order === 1));
 });
+
+test('bond click in a saturated ring changes each clicked bond, adjacent or not', () => {
+  const atoms = Array.from({ length: 6 }, () => ({ element: 'C' }));
+  let bonds = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1]];
+  for (const edge of [0, 3]) {
+    const next = nextAllowedBondOrder(atoms, bonds, edge);
+    assert.equal(next.order, 2);
+    assert.equal(next.bonds[edge][2], 2);
+    bonds = next.bonds;
+  }
+  assert.deepEqual(bonds.map(bond => bond[2]), [2, 1, 1, 2, 1, 1]);
+});
