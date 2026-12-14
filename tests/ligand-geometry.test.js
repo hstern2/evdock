@@ -266,3 +266,15 @@ test('standalone optimization keeps explicit hydrogen bonds short', () => {
   const optimized = relaxLigandGeometry(atoms, [[0, 1, 1]]);
   assert.ok(Math.abs(distance(...optimized) - 1.08) < 0.03);
 });
+
+test('sulfonyl centers stay tetrahedral while CO2 stays linear', () => {
+  const at = (element, x, y, z) => ({ element, x, y, z });
+  const sulfone = [at('S', 0, 0, 0), at('O', 1.2, 0.8, 0.3), at('O', -1.2, 0.8, -0.3),
+    at('C', 0.4, -1.1, 1.2), at('C', -0.4, -1.1, -1.2)];
+  const relaxed = relaxLigandGeometry(sulfone, [[0, 1, 2], [0, 2, 2], [0, 3, 1], [0, 4, 1]]);
+  assert.ok(distance(relaxed[1], relaxed[2]) < 2.7, 'O-S-O must not open toward 180°');
+  assert.ok(distance(relaxed[3], relaxed[4]) < 3.2, 'C-S-C must not open toward 180°');
+  const co2 = [at('O', -1.2, 0.3, 0), at('C', 0, 0, 0), at('O', 1.1, 0.4, 0.2)];
+  const linear = relaxLigandGeometry(co2, [[0, 1, 2], [1, 2, 2]]);
+  assert.ok(distance(linear[0], linear[2]) > 2.2, 'CO2 should relax toward linear');
+});

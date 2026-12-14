@@ -187,3 +187,14 @@ test('bond click in a saturated ring changes each clicked bond, adjacent or not'
   }
   assert.deepEqual(bonds.map(bond => bond[2]), [2, 1, 1, 2, 1, 1]);
 });
+
+test('ring bonds cannot become triple or cumulated; chain bonds still can', () => {
+  const ring = Array.from({ length: 6 }, () => ({ element: 'C' }));
+  let bonds = [[0, 1, 2], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1]];
+  assert.equal(canSetBondOrder(ring, bonds, 1, 2, 2), false);
+  assert.equal(canSetBondOrder(ring, bonds, 3, 4, 3), false);
+  assert.equal(canSetBondOrder(ring, bonds, 3, 4, 2), true);
+  const chain = Array.from({ length: 3 }, () => ({ element: 'C' }));
+  assert.equal(canSetBondOrder(chain, [[0, 1, 2], [1, 2, 1]], 1, 2, 2), true);
+  assert.equal(canSetBondOrder(chain, [[0, 1, 1], [1, 2, 1]], 0, 1, 3), true);
+});

@@ -239,11 +239,13 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       target: 0, strength: 8 });
   const sp2 = sp2Centers(atoms, bonds, aromaticRings);
   for (const index of cage) sp2.delete(index);
-  const multipleCount = atoms.map(() => 0);
-  for (const [a, b, order] of bonds) if (atoms[a] && atoms[b] && order >= 2) {
-    multipleCount[a] += order === 3 ? 2 : 1;
-    multipleCount[b] += order === 3 ? 2 : 1;
+  // Only sp centers (alkyne, nitrile, allene, CO2) are linear; sulfonyl and phosphoryl are not.
+  const multiple = atoms.map(() => 0), degree = atoms.map(() => 0);
+  for (const [a, b, order] of bonds) if (atoms[a] && atoms[b]) {
+    degree[a]++; degree[b]++;
+    if (order === 2 || order === 3) { multiple[a] += order - 1; multiple[b] += order - 1; }
   }
+  const linear = index => multiple[index] >= 2 && degree[index] === 2;
   const bondLength = (a, b, order) => cage.has(a) && cage.has(b) ?
     Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
     aromaticEdges.has(pairKey(a, b)) ? 1.4 :
@@ -310,7 +312,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       const smallRingAngle = smallRingAngles.get(`${center}:${pairKey(a, b)}`);
       if (smallRingAngle === 60) continue; // Three bond lengths already fix this angle.
       const angle = aromaticAngle ?? smallRingAngle ??
-        (multipleCount[center] >= 2 ? 180 :
+        (linear(center) ? 180 :
         sp2.has(center) ? attached.length === 3 && aromaticOpenings.has(center) ?
           (360 - aromaticOpenings.get(center)) / 2 : 120 :
         element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5);

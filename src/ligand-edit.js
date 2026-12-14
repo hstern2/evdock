@@ -7,6 +7,7 @@ const metal = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
 const xyz = atom => [atom.x, atom.y, atom.z];
 const length = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const bondLength = (a, b) => covalent[a] + covalent[b];
+const bondValence = order => order === 4 ? 1.5 : order;
 
 export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   const element = atoms[anchor]?.element;
@@ -14,14 +15,14 @@ export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   const capacity = element === 'N' && charge > 0 ? 4 : element === 'O' && charge > 0 ? 3 :
     element === 'N' && charge < 0 ? 2 : element === 'O' && charge < 0 ? 1 : valence[element];
   const used = bonds.reduce((sum, [a, b, order = 1]) =>
-    sum + (a === anchor || b === anchor ? (order === 4 ? 1.5 : order) : 0), 0);
+    sum + (a === anchor || b === anchor ? bondValence(order) : 0), 0);
   return !!capacity && used + order <= capacity && order <= (valence[addedElement] || 0);
 }
 
 export function canChangeAtom(atoms, bonds, index, element) {
   if (!atoms[index] || !valence[element]) return false;
   const used = bonds.reduce((sum, [a, b, order = 1]) =>
-    sum + (a === index || b === index ? (order === 4 ? 1.5 : order) : 0), 0);
+    sum + (a === index || b === index ? bondValence(order) : 0), 0);
   return used <= valence[element];
 }
 
@@ -109,7 +110,7 @@ export function matchRingBondOrder(atoms, bonds, targetEdge, requestedOrder) {
       const atom = atoms[i], element = atom.element, charge = atom.formalCharge || 0;
       const capacity = element === 'N' && charge > 0 ? 4 : element === 'N' && charge < 0 ? 2 :
         valence[element];
-      const used = bonds.reduce((sum, [a, b, order]) => sum + (a === i || b === i ? order : 0), 0);
+      const used = bonds.reduce((sum, [a, b, order]) => sum + (a === i || b === i ? bondValence(order) : 0), 0);
       return (element === 'C' || element === 'N') && ringDouble[i] === 1 &&
         used - ringDouble[i] + 1 <= capacity;
     });
@@ -175,10 +176,24 @@ export function canCloseRing(atoms, bonds, start, end, order = 1) {
   return false;
 }
 
+const isBond = (start, end) => ([a, b]) => a === start && b === end || a === end && b === start;
+
+function inRing(atomCount, others, start, end) {
+  const neighbors = Array.from({ length: atomCount }, () => []);
+  for (const [a, b] of others) { neighbors[a].push(b); neighbors[b].push(a); }
+  const seen = new Set([start]), queue = [start];
+  for (const index of queue) for (const next of neighbors[index]) if (!seen.has(next)) {
+    seen.add(next); queue.push(next);
+  }
+  return seen.has(end);
+}
+
 export function canSetBondOrder(atoms, bonds, start, end, order) {
-  if (![1, 2, 3].includes(order) || !bonds.some(([a, b]) =>
-    a === start && b === end || a === end && b === start)) return false;
-  const others = bonds.filter(([a, b]) => !(a === start && b === end || a === end && b === start));
+  if (![1, 2, 3].includes(order) || !bonds.some(isBond(start, end))) return false;
+  const target = isBond(start, end), others = bonds.filter(bond => !target(bond));
+  // Ring bonds may not become triple or cumulated; Kekulé shifts are handled by matchRingBondOrder.
+  if (order > 1 && inRing(atoms.length, others, start, end) && (order === 3 ||
+      others.some(([a, b, n]) => n > 1 && (a === start || b === start || a === end || b === end)))) return false;
   return canGrow(atoms, others, start, order, atoms[end].element) &&
     canGrow(atoms, others, end, order, atoms[start].element);
 }
