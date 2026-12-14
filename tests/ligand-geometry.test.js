@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { standaloneRing, fuseRing, buildFragment } from '../src/ligand-fragments.js';
-import { curvedCageAtoms, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry, sp2Centers } from '../src/ligand-geometry.js';
+import { aromaticCycles, curvedCageAtoms, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry, sp2Centers } from '../src/ligand-geometry.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const fullerene = JSON.parse(readFileSync(new URL('./fixtures/5hkn-60c.json', import.meta.url)));
@@ -277,4 +277,12 @@ test('sulfonyl centers stay tetrahedral while CO2 stays linear', () => {
   const co2 = [at('O', -1.2, 0.3, 0), at('C', 0, 0, 0), at('O', 1.1, 0.4, 0.2)];
   const linear = relaxLigandGeometry(co2, [[0, 1, 2], [1, 2, 2]]);
   assert.ok(distance(linear[0], linear[2]) > 2.2, 'CO2 should relax toward linear');
+});
+
+test('a six-ring with ring oxygen and short single bonds is not aromatic', () => {
+  const ring = (elements) => elements.map((element, i) => ({ element,
+    x: 1.4 * Math.cos(i * Math.PI / 3), y: 1.4 * Math.sin(i * Math.PI / 3), z: 0 }));
+  const bonds = Array.from({ length: 6 }, (_, i) => [i, (i + 1) % 6, 1]);
+  assert.equal(aromaticCycles(ring(['C', 'O', 'C', 'C', 'O', 'C']), bonds).length, 0);
+  assert.equal(aromaticCycles(ring(['C', 'N', 'C', 'C', 'N', 'C']), bonds).length, 1);
 });

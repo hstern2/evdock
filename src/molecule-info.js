@@ -1,3 +1,4 @@
+import { valenceFor } from './elements.js';
 import { ligandSdf } from './ligand-edit.js';
 
 const pubchem = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/';
@@ -19,15 +20,8 @@ function implicitHydrogens(graph) {
       if (used[i] > 1) return null;
       continue;
     }
-    const neutral = { C: 4, N: 3, O: 2, S: 2, P: 3, F: 1, CL: 1, BR: 1, I: 1 }[element];
-    if (neutral === undefined) return null;
-    let target = neutral;
-    if (element === 'N' && formalCharge === 1) target = 4;
-    else if (element === 'N' && formalCharge === -1) target = 2;
-    else if (element === 'O' && formalCharge === 1) target = 3;
-    else if (element === 'O' && formalCharge === -1) target = 1;
-    else if (['F', 'CL', 'BR', 'I'].includes(element) && formalCharge === -1) target = 0;
-    else if (formalCharge) return null;
+    let target = valenceFor(element, formalCharge);
+    if (target === undefined) return null;
     if (element === 'P' && used[i] === 5 || element === 'S' && [4, 6].includes(used[i])) target = used[i];
     if (used[i] > target) return null;
     hydrogens += target - used[i];

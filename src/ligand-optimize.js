@@ -1,8 +1,6 @@
+import { coordinatesMetal, vdwRadius as radius } from './elements.js';
 import { aromaticCycles, curvedCageAtoms, sp2Centers } from './ligand-geometry.js';
 
-const radii = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
-const radius = element => radii[element] || 1.7;
-const metals = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
 const distance = (xyz, i, j) => Math.hypot(xyz[3 * i] - xyz[3 * j], xyz[3 * i + 1] - xyz[3 * j + 1], xyz[3 * i + 2] - xyz[3 * j + 2]);
 const cell = 8;
 const cellKey = (x, y, z) => x >= -1024 && x < 1024 && y >= -1024 && y < 1024 && z >= -1024 && z < 1024 ?
@@ -157,7 +155,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
         if (d2 > 7.2 ** 2) continue;
         const d = Math.max(1e-5, Math.sqrt(d2));
         const sum = radius(atoms[i].element) + radius(atom.element);
-        const coordination = metals.has(atom.element) && ['N', 'O', 'S'].includes(atoms[i].element);
+        const coordination = coordinatesMetal(atom.element, atoms[i].element);
         const limit = coordination ? 1.75 : sum - 0.6;
         const clearance = limit + 0.18;
         let slope = 0;
@@ -252,7 +250,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
             const ox = x - atom.x, oy = y - atom.y, oz = z - atom.z;
             const d2 = ox * ox + oy * oy + oz * oz;
             if (d2 >= 5.5 ** 2) continue;
-            const coordinated = metals.has(atom.element) && ['N', 'O', 'S'].includes(atoms[i].element);
+            const coordinated = coordinatesMetal(atom.element, atoms[i].element);
             const limit = coordinated ? 1.75 : radius(atoms[i].element) + radius(atom.element) - 0.6;
             if (d2 < limit * limit) {
               if (!contacts) return { clashes: 1 };

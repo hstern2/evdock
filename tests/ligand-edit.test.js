@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { idealBondLength } from '../src/elements.js';
 import { addAtomPosition, matchRingBondOrder, canChangeAtom, canCloseRing, canGrow, canSetBondOrder, nextAllowedBondOrder, closeRingGeometry, ligandSdf, removeAtomComponents, removeBondComponents } from '../src/ligand-edit.js';
 import { standaloneRing } from '../src/ligand-fragments.js';
 import { relaxAddedGeometry } from '../src/ligand-geometry.js';
@@ -60,8 +61,8 @@ test('bond order controls added atom geometry and valence', () => {
   const atoms = [atom(0, 0, 0), atom(1.54, 0, 0)];
   const double = addAtomPosition(atoms, [[0, 1, 1]], 1, 'O', [], 2);
   const triple = addAtomPosition(atoms, [[0, 1, 1]], 1, 'N', [], 3);
-  assert.ok(Math.abs(Math.hypot(double[0] - 1.54, double[1], double[2]) - 1.31) < 0.03);
-  assert.ok(Math.abs(Math.hypot(triple[0] - 1.54, triple[1], triple[2]) - 1.25) < 0.03);
+  assert.ok(Math.abs(Math.hypot(double[0] - 1.54, double[1], double[2]) - 1.25) < 0.03);
+  assert.ok(Math.abs(Math.hypot(triple[0] - 1.54, triple[1], triple[2]) - 1.16) < 0.03);
   assert.ok(Math.abs(triple[1]) < 0.03 && Math.abs(triple[2]) < 0.03);
   assert.equal(canGrow(atoms, [[0, 1, 1]], 1, 2, 'F'), false);
   assert.equal(canGrow(atoms, [[0, 1, 1]], 1, 3, 'N'), true);
@@ -197,4 +198,14 @@ test('ring bonds cannot become triple or cumulated; chain bonds still can', () =
   const chain = Array.from({ length: 3 }, () => ({ element: 'C' }));
   assert.equal(canSetBondOrder(chain, [[0, 1, 2], [1, 2, 1]], 1, 2, 2), true);
   assert.equal(canSetBondOrder(chain, [[0, 1, 1], [1, 2, 1]], 0, 1, 3), true);
+});
+
+test('hypervalent sulfur accepts more bonds and aromatic heteroatom bonds are shorter than C-C', () => {
+  const sulfone = [{ element: 'S' }, { element: 'C' }, { element: 'C' }, { element: 'O' }, { element: 'O' }];
+  const bonds = [[0, 1, 1], [0, 2, 1], [0, 3, 1]];
+  assert.equal(canGrow(sulfone, bonds, 0, 2, 'O'), true);
+  assert.equal(canSetBondOrder(sulfone, bonds, 0, 3, 2), true);
+  assert.equal(canGrow(sulfone, [[0, 1, 1], [0, 2, 1]], 0, 5, 'C'), false);
+  assert.ok(idealBondLength('C', 'S', 4, true) > 1.65 && idealBondLength('C', 'N', 4, true) < 1.4);
+  assert.equal(idealBondLength('C', 'C', 4, true), 1.4);
 });

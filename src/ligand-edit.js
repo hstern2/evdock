@@ -1,19 +1,14 @@
+import { covalentRadii as covalent, coordinatesMetal, idealBondLength, maxBonds, valence, valenceFor, vdwRadius } from './elements.js';
 import { relaxAddedGeometry } from './ligand-geometry.js';
 
-const covalent = { C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
-const radii = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
-const valence = { C: 4, N: 3, O: 2, S: 2, P: 3, F: 1, CL: 1, BR: 1, I: 1 };
-const metal = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
 const xyz = atom => [atom.x, atom.y, atom.z];
 const length = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const bondLength = (a, b) => covalent[a] + covalent[b];
 const bondValence = order => order === 4 ? 1.5 : order;
 
 export function canGrow(atoms, bonds, anchor, order = 1, addedElement = 'C') {
   const element = atoms[anchor]?.element;
   const charge = atoms[anchor]?.formalCharge || 0;
-  const capacity = element === 'N' && charge > 0 ? 4 : element === 'O' && charge > 0 ? 3 :
-    element === 'N' && charge < 0 ? 2 : element === 'O' && charge < 0 ? 1 : valence[element];
+  const capacity = maxBonds(element, charge);
   const used = bonds.reduce((sum, [a, b, order = 1]) =>
     sum + (a === anchor || b === anchor ? bondValence(order) : 0), 0);
   return !!capacity && used + order <= capacity && order <= (valence[addedElement] || 0);
@@ -23,7 +18,7 @@ export function canChangeAtom(atoms, bonds, index, element) {
   if (!atoms[index] || !valence[element]) return false;
   const used = bonds.reduce((sum, [a, b, order = 1]) =>
     sum + (a === index || b === index ? bondValence(order) : 0), 0);
-  return used <= valence[element];
+  return used <= maxBonds(element);
 }
 
 function graphComponents(graph, removedAtom, removedBond) {
@@ -108,8 +103,7 @@ export function matchRingBondOrder(atoms, bonds, targetEdge, requestedOrder) {
     }
     const eligible = component.filter(i => {
       const atom = atoms[i], element = atom.element, charge = atom.formalCharge || 0;
-      const capacity = element === 'N' && charge > 0 ? 4 : element === 'N' && charge < 0 ? 2 :
-        valence[element];
+      const capacity = valenceFor(element, charge);
       const used = bonds.reduce((sum, [a, b, order]) => sum + (a === i || b === i ? bondValence(order) : 0), 0);
       return (element === 'C' || element === 'N') && ringDouble[i] === 1 &&
         used - ringDouble[i] + 1 <= capacity;
@@ -215,8 +209,7 @@ export function nextAllowedBondOrder(atoms, bonds, edge) {
 export function closeRingGeometry(atoms, bonds, start, end, order = 1, environment = [], replace = false) {
   if (atoms.length > 128 || !(replace ? canSetBondOrder(atoms, bonds, start, end, order) :
     canCloseRing(atoms, bonds, start, end, order))) return null;
-  const ideal = bondLength(atoms[start].element, atoms[end].element) -
-    (order === 3 ? 0.23 : order === 2 ? 0.12 : 0);
+  const ideal = idealBondLength(atoms[start].element, atoms[end].element, order);
   if (length(xyz(atoms[start]), xyz(atoms[end])) > 6) return null;
   const origin = Float64Array.from(atoms.flatMap(atom => xyz(atom)));
   const coords = origin.slice();
@@ -253,7 +246,7 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
   const internal = [];
   for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++)
     if (!excluded.has(pairKey(i, j)) && length(xyz(atoms[i]), xyz(atoms[j])) < 8) internal.push([i, j,
-      (radii[atoms[i].element] || 1.7) + (radii[atoms[j].element] || 1.7) - 0.55]);
+      vdwRadius(atoms[i].element) + vdwRadius(atoms[j].element) - 0.55]);
   const nearby = environment.filter(atom => Math.min(length(xyz(atom), xyz(atoms[start])),
     length(xyz(atom), xyz(atoms[end]))) < 8);
   function evaluate(withGradient = false) {
@@ -283,7 +276,7 @@ export function closeRingGeometry(atoms, bonds, start, end, order = 1, environme
       for (const atom of nearby) {
         const dx = coords[3 * i] - atom.x, dy = coords[3 * i + 1] - atom.y, dz = coords[3 * i + 2] - atom.z;
         const d = Math.max(1e-5, Math.hypot(dx, dy, dz));
-        const limit = (radii[atoms[i].element] || 1.7) + (radii[atom.element] || 1.7) - 0.6;
+        const limit = vdwRadius(atoms[i].element) + vdwRadius(atom.element) - 0.6;
         if (d >= limit) continue;
         energy += 25 * (limit - d) ** 2;
         if (gradient) {
@@ -348,7 +341,7 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
   const origin = xyz(atoms[anchor]);
   const neighbors = bonds.flatMap(([a, b, order = 1]) => a === anchor ? [{ index: b, order }] :
     b === anchor ? [{ index: a, order }] : []);
-  const bond = bondLength(atoms[anchor].element, element) - (order === 3 ? 0.23 : order === 2 ? 0.12 : 0);
+  const bond = idealBondLength(atoms[anchor].element, element, order);
   const planar = order === 2 || neighbors.some(item => item.order === 2 || item.order === 4) ||
     neighbors.length >= 2 && neighbors.reduce((sum, item) => sum + item.order, 0) >= 3;
   const angle = order === 3 || neighbors.some(item => item.order === 3) ? Math.PI :
@@ -360,12 +353,12 @@ export function addAtomPosition(atoms, bonds, anchor, element, environment = [],
   });
   const excluded = new Set([anchor, ...neighbors.map(item => item.index)]);
   const internal = atoms.flatMap((atom, index) => excluded.has(index) ? [] :
-    [{ point: xyz(atom), target: radii[element] + (radii[atom.element] || 1.7) - 0.55, strength: 18 }]);
+    [{ point: xyz(atom), target: vdwRadius(element) + vdwRadius(atom.element) - 0.55, strength: 18 }]);
   const nearby = environment.flatMap(atom => {
     const point = xyz(atom);
     if (length(origin, point) >= 8) return [];
-    const coordinated = metal.has(atom.element) && ['N', 'O', 'S'].includes(element);
-    return [{ point, target: coordinated ? 1.75 : radii[element] + (radii[atom.element] || 1.7) - 0.6,
+    const coordinated = coordinatesMetal(atom.element, element);
+    return [{ point, target: coordinated ? 1.75 : vdwRadius(element) + vdwRadius(atom.element) - 0.6,
       strength: 28 }];
   });
   function evaluate(point) {

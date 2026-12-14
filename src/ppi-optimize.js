@@ -1,6 +1,4 @@
-const radii = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
-const radius = element => radii[element] || 1.7;
-const metals = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
+import { coordinatesMetal, vdwRadius as radius } from './elements.js';
 const cell = 7;
 const key = (x, y, z) => x >= -1024 && x < 1024 && y >= -1024 && y < 1024 && z >= -1024 && z < 1024 ?
   (x + 1024) * 4194304 + (y + 1024) * 2048 + z + 1024 : `${x}|${y}|${z}`;
@@ -63,8 +61,8 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
           const d2 = ox * ox + oy * oy + oz * oz;
           if (d2 > 6.5 ** 2) continue;
           const d = Math.sqrt(d2), sum = radius(atom.element) + radius(other.element);
-          const coordinated = (metals.has(atom.element) && ['N', 'O', 'S'].includes(other.element)) ||
-            (metals.has(other.element) && ['N', 'O', 'S'].includes(atom.element));
+          const coordinated = coordinatesMetal(atom.element, other.element) ||
+            coordinatesMetal(other.element, atom.element);
           const limit = coordinated ? 1.75 : sum - 0.6;
           if (d < limit) clashes++;
           if (d < limit + 0.15) energy += 36 * (limit + 0.15 - d) ** 2;
@@ -89,39 +87,32 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
   const steps = severe ? [[2, 0.12], [1, 0.06], [0.4, 0.025], [0.18, 0.012], [0.08, 0.006]] :
       [[0.4, 0.035], [0.18, 0.016], [0.08, 0.007]];
   let best = pose, bestScore = initial;
-  for (const [distance, angle] of steps) {
-    for (let iteration = 0; iteration < (severe ? 12 : 7); iteration++) {
+  // Pattern search from `best`: try +/- each translation and rotation axis at every step size and
+  // move to the best accepted trial. `allowed` filters before scoring; `accept(score, current)` after it.
+  function climb(levels, iterations, { accept, allowed = () => true, full = false, stop = () => false }) {
+    for (const [distance, angle] of levels) for (let iteration = 0; iteration < iterations && !stop(); iteration++) {
       let next = null, nextScore = bestScore;
       for (const [property, step] of [['translation', distance], ['rotation', angle]])
         for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
           const trial = { translation: [...best.translation], rotation: [...best.rotation] };
           trial[property][axis] += sign * step;
-          if (Math.hypot(...trial.translation) > maxTranslation || Math.hypot(...trial.rotation) > maxRotation) continue;
-          const score = evaluate(trial);
-          if (score.energy < nextScore.energy - 1e-4) { next = trial; nextScore = score; }
+          if (!allowed(trial)) continue;
+          const score = evaluate(trial, full);
+          if (accept(score, nextScore)) { next = trial; nextScore = score; }
         }
       if (!next) break;
       best = next; bestScore = nextScore;
     }
   }
-  if (bestScore.clashes) for (const [distance, angle] of [[0.16, 0.012], [0.08, 0.006], [0.04, 0.003]]) {
-    for (let iteration = 0; iteration < 5 && bestScore.clashes; iteration++) {
-      let next = null, nextScore = bestScore;
-      for (const [property, step] of [['translation', distance], ['rotation', angle]])
-        for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
-          const trial = { translation: [...best.translation], rotation: [...best.rotation] };
-          trial[property][axis] += sign * step;
-          if (Math.hypot(...trial.translation) > maxTranslation || Math.hypot(...trial.rotation) > maxRotation) continue;
-          const score = evaluate(trial);
-          if (score.clashes < nextScore.clashes ||
-              score.clashes === nextScore.clashes && score.energy < nextScore.energy - 1e-4) {
-            next = trial; nextScore = score;
-          }
-        }
-      if (!next) break;
-      best = next; bestScore = nextScore;
-    }
-  }
+  const lowerEnergy = (score, current) => score.energy < current.energy - 1e-4;
+  const withinLimits = trial => Math.hypot(...trial.translation) <= maxTranslation &&
+    Math.hypot(...trial.rotation) <= maxRotation;
+  climb(steps, severe ? 12 : 7, { allowed: withinLimits, accept: lowerEnergy });
+  if (bestScore.clashes) climb([[0.16, 0.012], [0.08, 0.006], [0.04, 0.003]], 5, {
+    allowed: withinLimits, stop: () => !bestScore.clashes,
+    accept: (score, current) => score.clashes < current.clashes ||
+      score.clashes === current.clashes && lowerEnergy(score, current)
+  });
   if (bestScore.clashes) {
     const directions = [];
     for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
@@ -157,24 +148,9 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
     }
     if (clear) {
       best = clear; bestScore = clearScore;
-      for (const [distance, angle] of [[1, 0.05], [0.4, 0.02], [0.16, 0.008]]) {
-        for (let iteration = 0; iteration < 10; iteration++) {
-          let next = null, nextScore = bestScore;
-          for (const [property, step] of [['translation', distance], ['rotation', angle]])
-            for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
-              const trial = { translation: [...best.translation], rotation: [...best.rotation] };
-              trial[property][axis] += sign * step;
-              const score = evaluate(trial, true);
-              if (score.clashes) continue;
-              if (score.contacts > nextScore.contacts ||
-                  score.contacts === nextScore.contacts && score.energy < nextScore.energy - 1e-4) {
-                next = trial; nextScore = score;
-              }
-            }
-          if (!next) break;
-          best = next; bestScore = nextScore;
-        }
-      }
+      climb([[1, 0.05], [0.4, 0.02], [0.16, 0.008]], 10, { full: true,
+        accept: (score, current) => !score.clashes && (score.contacts > current.contacts ||
+          score.contacts === current.contacts && lowerEnergy(score, current)) });
     }
   }
   if (!bestScore.clashes) {
@@ -190,22 +166,12 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
         bestScore = evaluate(best);
         const levels = smooth ? [[0.8, 0.05], [0.4, 0.025], [0.18, 0.012], [0.08, 0.005]] :
           [[0.4, 0.035], [0.18, 0.016], [0.08, 0.007]];
-        for (const [distance, angle] of levels) for (let iteration = 0; iteration < 25; iteration++) {
-          let next = null, nextScore = bestScore;
-          for (const [property, step] of [['translation', distance], ['rotation', angle]])
-            for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
-              const trial = { translation: [...best.translation], rotation: [...best.rotation] };
-              trial[property][axis] += sign * step;
-              if (!smooth && (Math.hypot(...trial.translation.map((value, i) => value - anchorPose.translation[i])) > 3.2 ||
-                  Math.hypot(...trial.rotation.map((value, i) => value - anchorPose.rotation[i])) > 0.15)) continue;
-              const score = evaluate(trial);
-              if (!score.clashes && score.energy < nextScore.energy - 1e-4) {
-                next = trial; nextScore = score;
-              }
-            }
-          if (!next) break;
-          best = next; bestScore = nextScore;
-        }
+        climb(levels, 25, {
+          allowed: smooth ? undefined : trial =>
+            Math.hypot(...trial.translation.map((value, i) => value - anchorPose.translation[i])) <= 3.2 &&
+            Math.hypot(...trial.rotation.map((value, i) => value - anchorPose.rotation[i])) <= 0.15,
+          accept: (score, current) => !score.clashes && lowerEnergy(score, current)
+        });
       }
       const scored = evaluate(best, true);
       if (scored.contacts > winningScore.contacts ||

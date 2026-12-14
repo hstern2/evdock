@@ -1,5 +1,4 @@
-const covalent = { H: 0.31, D: 0.31, C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
-const vdw = { H: 1.2, D: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
+import { idealBondLength, vdwRadius } from './elements.js';
 const radians = Math.PI / 180;
 const pairKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 const volume = (xyz, a, b, c, d) => {
@@ -27,8 +26,10 @@ export function aromaticCycles(atoms, bonds) {
             const a = atoms[index], b = atoms[path[(i + 1) % path.length]];
             return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
           }).sort((a, b) => a - b);
-          const shortRing = path.length === 6 && lengths[2] < 1.47 &&
-            lengths[0] > 1.2;
+          // Bond orders may be missing, so a six-ring of short C/N bonds also counts as aromatic.
+          // Rings with O or S (dioxane, morpholine) cannot be six-membered aromatics.
+          const shortRing = path.length === 6 && lengths[2] < 1.47 && lengths[0] > 1.2 &&
+            path.every(i => atoms[i].element === 'C' || atoms[i].element === 'N');
           if (count < 2 && !shortRing || !shortRing &&
               path.some(i => atoms[i].element === 'C' && !doubleCount[i])) continue;
           const key = [...path].sort((a, b) => a - b).join(':');
@@ -73,8 +74,8 @@ export function hasDistortedAromaticBonds(atoms, bonds, tolerance = 0.04) {
   const edges = new Set(aromaticCycles(atoms, bonds).flatMap(cycle => cycle.map((index, i) =>
     pairKey(index, cycle[(i + 1) % cycle.length]))));
   return bonds.some(([a, b]) => !(cage.has(a) && cage.has(b)) && edges.has(pairKey(a, b)) &&
-    Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y,
-      atoms[a].z - atoms[b].z) - 1.4) > tolerance);
+    Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) -
+      idealBondLength(atoms[a].element, atoms[b].element, 4, true)) > tolerance);
 }
 
 export function hasDistortedBondLengths(atoms, bonds, tolerance = 0.08) {
@@ -84,9 +85,7 @@ export function hasDistortedBondLengths(atoms, bonds, tolerance = 0.08) {
   for (const [a, b, order = 1] of bonds) {
     if (!atoms[a] || !atoms[b] || cage.has(a) && cage.has(b)) continue;
     const key = pairKey(a, b);
-    const ideal = aromaticEdges.has(key) ? 1.4 :
-      (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
-      (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
+    const ideal = idealBondLength(atoms[a].element, atoms[b].element, order, aromaticEdges.has(key));
     if (Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y,
       atoms[a].z - atoms[b].z) - ideal) > tolerance) return true;
   }
@@ -248,9 +247,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   const linear = index => multiple[index] >= 2 && degree[index] === 2;
   const bondLength = (a, b, order) => cage.has(a) && cage.has(b) ?
     Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
-    aromaticEdges.has(pairKey(a, b)) ? 1.4 :
-    (covalent[atoms[a].element] || 0.77) + (covalent[atoms[b].element] || 0.77) -
-    (order === 3 ? 0.32 : order === 2 ? 0.18 : 0);
+    idealBondLength(atoms[a].element, atoms[b].element, order, aromaticEdges.has(pairKey(a, b)));
   for (const [a, b, order = 1] of bonds) {
     if (!atoms[a] || !atoms[b] || a === b) continue;
     const ideal = bondLength(a, b, order);
@@ -348,7 +345,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     if (cage.has(a) && cage.has(b)) continue;
     if (excluded.has(pairKey(a, b))) continue;
     if (Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) > 8) continue;
-    terms.push([a, b, (vdw[atoms[a].element] || 1.7) + (vdw[atoms[b].element] || 1.7) - 0.7, 5, true]);
+    terms.push([a, b, vdwRadius(atoms[a].element) + vdwRadius(atoms[b].element) - 0.7, 5, true]);
   }
   const pocket = environment.filter(atom => moving.some(index =>
     Math.hypot(atom.x - atoms[index].x, atom.y - atoms[index].y, atom.z - atoms[index].z) < 7));
@@ -395,7 +392,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       for (const other of pocket) {
         const dx = xyz[offset] - other.x, dy = xyz[offset + 1] - other.y, dz = xyz[offset + 2] - other.z;
         const length = Math.max(1e-6, Math.hypot(dx, dy, dz));
-        const delta = length - (vdw[atoms[a].element] || 1.7) - (vdw[other.element] || 1.7) + 0.6;
+        const delta = length - vdwRadius(atoms[a].element) - vdwRadius(other.element) + 0.6;
         if (delta >= 0) continue;
         energy += 8 * delta * delta;
         if (gradient) {

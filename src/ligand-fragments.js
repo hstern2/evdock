@@ -1,7 +1,7 @@
 import { addAtomPosition, canChangeAtom, canGrow } from './ligand-edit.js';
+import { covalentRadius, vdwRadius } from './elements.js';
 import { aromaticCycles } from './ligand-geometry.js';
 
-const radius = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, F: 1.47, CL: 1.75, BR: 1.85 };
 const xyz = atom => [atom.x, atom.y, atom.z];
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -31,13 +31,12 @@ export function pegFragment(atoms, bonds, anchor, preferred, repeats, preferredS
   const route = path?.length > 1 ? [xyz(atoms[anchor]), ...path.slice(1)] : null;
   const lengths = route?.slice(1).map((point, i) => distance(point, route[i]));
   const total = lengths?.reduce((sum, value) => sum + value, 0) || 0;
-  const covalent = { C: 0.77, N: 0.71, O: 0.66, S: 1.04, P: 1.07, F: 0.57, CL: 1.02, BR: 1.20, I: 1.39 };
   let parent = anchor, previousAngle = 35 * Math.PI / 180;
   for (let i = 0; i < sequence.length; i++) {
     const element = sequence[i];
     if (i === 0 && !canGrow(result.atoms, result.bonds, parent, 1, element)) return null;
     const angle = i ? (result.atoms[parent].element === 'O' ? 75.5 : 70.5) * Math.PI / 180 - previousAngle : previousAngle;
-    const length = (covalent[result.atoms[parent].element] || 0.77) + covalent[element];
+    const length = covalentRadius(result.atoms[parent].element) + covalentRadius(element);
     const start = result.atoms[parent], sign = i % 2 ? -1 : 1;
     let next = { element,
       x: start.x + length * (axis[0] * Math.cos(angle) + side[0] * sign * Math.sin(angle)),
@@ -145,7 +144,7 @@ export function standaloneRing(kind, center, right, up, environment = []) {
     });
     let score = lift * lift * 0.2;
     for (const atom of atoms) for (const other of nearby) {
-      const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 0.6;
+      const limit = vdwRadius(atom.element) + vdwRadius(other.element) - 0.6;
       const overlap = Math.max(0, limit - distance(xyz(atom), xyz(other)));
       score += overlap * overlap;
     }
@@ -250,12 +249,12 @@ export function fuseRing(atoms, bonds, a, b, kind, environment = []) {
       }
       for (const atom of placed) {
         for (const other of nearbyExisting) {
-          const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 1.1;
+          const limit = vdwRadius(atom.element) + vdwRadius(other.element) - 1.1;
           const overlap = Math.max(0, limit - distance(xyz(atom), xyz(other)));
           score += 4 * overlap ** 2;
         }
         for (const other of pocket) {
-          const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 0.6;
+          const limit = vdwRadius(atom.element) + vdwRadius(other.element) - 0.6;
           const overlap = Math.max(0, limit - distance(xyz(atom), xyz(other)));
           score += 4 * overlap ** 2;
         }
@@ -335,7 +334,7 @@ export function buildFragment(atoms, bonds, anchor, kind, environment = [], pref
     });
     let score = 0;
     for (const atom of placed) for (const other of surroundings) {
-      const limit = (radius[atom.element] || 1.7) + (radius[other.element] || 1.7) - 0.55;
+      const limit = vdwRadius(atom.element) + vdwRadius(other.element) - 0.55;
       const overlap = Math.max(0, limit - distance(xyz(atom), xyz(other)));
       score += overlap * overlap;
     }

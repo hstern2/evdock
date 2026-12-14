@@ -5,15 +5,13 @@ import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
 import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
+import { coordinatesMetal, vdwRadius as radius } from './elements.js';
 
 const groups = new Map();
 const frameCache = new Map();
 let pairCache = new Map();
-const radii = { H: 1.2, C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
-const radius = element => radii[element] || 1.7;
 const positive = new Set(['ARG', 'LYS', 'HIS']);
 const negative = new Set(['ASP', 'GLU']);
-const metals = new Set(['ZN', 'MG', 'CA', 'FE', 'MN', 'CU', 'CO', 'NI']);
 const contactRank = { clash: 100, metal: 90, salt: 80, piStack: 70, cationPi: 65, hbond: 60, hydrophobic: 40, polar: 20 };
 // PRODIGY residue classes and NACCESS reference areas (haddocking/prodigy, Apache-2.0).
 const icClass = { ALA: 'A', CYS: 'A', GLU: 'C', ASP: 'C', GLY: 'A', PHE: 'A', ILE: 'A', HIS: 'C', LYS: 'C', MET: 'A', LEU: 'A', ASN: 'P', GLN: 'P', PRO: 'A', SER: 'P', ARG: 'C', THR: 'P', TRP: 'A', VAL: 'A', TYR: 'A' };
@@ -102,6 +100,7 @@ function makeRings(group) {
     }
     return rings;
   }
+  // Looser radii than elements.js: protein ring bonds are perceived from imprecise crystal coordinates.
   const covalent = { C: 0.77, N: 0.75, O: 0.73, S: 1.02 };
   const adjacency = group.atoms.map(() => []);
   for (let i = 0; i < group.atoms.length; i++) for (let j = i + 1; j < group.atoms.length; j++) {
@@ -228,8 +227,7 @@ function acidicAtom(atom) {
 }
 function metalContact(a, b, d2) {
   return d2 >= 0.5 ** 2 && d2 <= 3 ** 2 &&
-    ((metals.has(a.element) && ['N', 'O', 'S'].includes(b.element)) ||
-     (metals.has(b.element) && ['N', 'O', 'S'].includes(a.element)));
+    (coordinatesMetal(a.element, b.element) || coordinatesMetal(b.element, a.element));
 }
 function contactKind(a, b, d2) {
   if (metalContact(a, b, d2)) return 'metal';

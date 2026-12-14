@@ -10,7 +10,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 
 | Action | How |
 | --- | --- |
-| Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and press Enter. |
+| Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and press Enter. A four-character query is tried as a PDB ID first, then as a molecule. |
 | Open a file | Use the upload icon in the tool row for a PDB, CIF, mmCIF, or SDF file. Loading returns to Move. |
 | Export PDB | Use the download icon beside Upload to save all visible objects at their current positions as one PDB. |
 | Select / move | Click an object in the canvas or left list to select only it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |

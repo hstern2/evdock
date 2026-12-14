@@ -16,3 +16,14 @@ test('PDB ligands retain residue and site identifiers for display', () => {
   ]);
   assert.ok(groups.every(group => group.sourceName === '7AMA'));
 });
+
+test('malformed or partial ATOM lines are skipped and elements are inferred from names', () => {
+  const atom = (name, residue, altloc = ' ', x = '12.000', tail = '') =>
+    `HETATM    1 ${name}${altloc}${residue} A 301    ${x.padStart(8)}  13.000  14.000  1.00 20.00${tail}`;
+  const groups = parsePdb([
+    atom('CL1 ', 'ABC'), atom('C2  ', 'ABC', ' ', ''), 'HETATM    3  C3  ABC', atom('O4  ', 'ABC', 'B'),
+    atom('N5  ', 'ABC', 'B'), atom('N5  ', 'ABC', 'A')
+  ].join('\n'), 'X');
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].atoms.map(item => item.element), ['CL', 'O', 'N']);
+});

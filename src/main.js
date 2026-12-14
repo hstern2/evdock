@@ -138,6 +138,11 @@ document.addEventListener('scroll', hideTooltip, true);
 document.addEventListener('keydown', hideTooltip);
 const stage = new NGL.Stage('viewport', { backgroundColor: 'white', quality: 'medium', sampleLevel: -1,
   lightIntensity: 1.7, ambientIntensity: 0.18, tooltip: false });
+const canvas = stage.viewer.renderer.domElement;
+// Rotation taking screen axes to the scene's local axes, for converting pointer motion to scene motion.
+const viewOrientation = (controls = stage.viewerControls) =>
+  controls.rotation.clone().invert().multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+const groupAtPick = pick => groups.find(item => item.component === pick?.component);
 stage.keyControls.clear();
 stage.setParameters({ cameraType: 'perspective', clipNear: 0, clipDist: 0.1 });
 stage.viewer.renderer.setClearColor(0xffffff, 1);
@@ -150,15 +155,15 @@ stage.mouseControls.remove('drag-shift-left');
 stage.mouseControls.remove('drag-right');
 stage.mouseControls.remove('drag-middle');
 let suppressEditClick = false;
-stage.viewer.renderer.domElement.addEventListener('click', event => {
+canvas.addEventListener('click', event => {
   if (suppressEditClick) { suppressEditClick = false; return; }
   if (event.button !== 0 || event.detail !== 1 || gesture || loadCount || optimizationPending ||
       !editGroup && !drawMode) return;
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
   const pick = stage.pickingControls.pick(x, y);
   const target = editTarget(pick, x, y);
-  const group = groups.find(item => item.component === pick?.component) || target?.group;
+  const group = groupAtPick(pick) || target?.group;
   if (group?.type !== 'ligand') {
     if (editTool !== 'erase' && (editTool !== 'peg' || !group)) placeStandalone(x, y);
     return;
@@ -180,13 +185,13 @@ stage.viewer.renderer.domElement.addEventListener('click', event => {
     else if (atomTools.includes(editTool)) void changeLigandAtom(group, target.index, editTool);
   }
 });
-stage.viewer.renderer.domElement.addEventListener('dblclick', event => {
+canvas.addEventListener('dblclick', event => {
   if (event.button !== 0 || editGroup || drawMode) return;
   if (loadCount || optimizationPending || gesture) return;
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
   const pick = stage.pickingControls.pick(x, y);
-  const group = groups.find(item => item.component === pick?.component);
+  const group = groupAtPick(pick);
   if (group?.type === 'ligand') startEditing(group);
   else if (!group) startDrawing();
 });
@@ -206,7 +211,7 @@ stage.mouseControls.add('drag-shift-left', (viewer, dx, dy) => {
 stage.mouseControls.add('drag-ctrl-left', (viewer, dx, dy) => {
   if (!objectDragCandidate && !gesture) viewer.trackballControls.pan(dx, dy);
 });
-stage.viewer.renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
+canvas.addEventListener('contextmenu', event => event.preventDefault());
 
 const groups = [];
 function visibleGroups() { return groups.filter(group => !group.hidden); }
@@ -238,8 +243,8 @@ function sizeContactGeometry(marks) {
 }
 sizeContactGeometry(0);
 contactMesh.frustumCulled = false;
-contactMesh.material.resolution.set(stage.viewer.renderer.domElement.width,
-  stage.viewer.renderer.domElement.height);
+contactMesh.material.resolution.set(canvas.width,
+  canvas.height);
 stage.viewer.translationGroup.add(contactMesh);
 let pegPreviewAtoms = new InstancedMesh(new SphereGeometry(0.2, 8, 6),
   new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthTest: false,
@@ -495,7 +500,6 @@ function colorGroup(group) {
   stage.viewer.requestRender();
 }
 function updatePointerCursor() {
-  const canvas = stage.viewer.renderer.domElement;
   if (gesture) { canvas.style.cursor = gesture.kind === 'move' ? 'move' : 'grabbing'; return; }
   if (drawCandidate) {
     canvas.style.cursor = drawCandidate.pegTarget || drawCandidate.endpoint?.valid ? 'pointer' :
@@ -543,7 +547,7 @@ function selectGroup(group, toggle = false) {
 }
 stage.signals.hovered.add(pick => {
   if (!gesture) {
-    const group = groups.find(item => item.component === pick?.component) || null;
+    const group = groupAtPick(pick) || null;
     if (group === hovered) updatePointerCursor();
     else hoverGroup(group);
   }
@@ -588,8 +592,8 @@ function canvasPpiHover(x, y) {
 }
 let ppiHoverFrame = 0;
 let ppiPointer = null;
-stage.viewer.renderer.domElement.addEventListener('pointermove', event => {
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+canvas.addEventListener('pointermove', event => {
+  const rect = canvas.getBoundingClientRect();
   ppiPointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
   if (ppiHoverFrame) return;
   ppiHoverFrame = requestAnimationFrame(() => {
@@ -597,7 +601,7 @@ stage.viewer.renderer.domElement.addEventListener('pointermove', event => {
     if (ppiPointer) canvasPpiHover(ppiPointer.x, ppiPointer.y);
   });
 }, { passive: true });
-stage.viewer.renderer.domElement.addEventListener('pointerleave', () => {
+canvas.addEventListener('pointerleave', () => {
   ppiPointer = null;
   if (hoveredPpiSource === 'canvas') hoverPpi(null, null, null);
 });
@@ -615,8 +619,8 @@ fitFrame();
 try { window.parent.addEventListener('resize', fitFrame); } catch {}
 new ResizeObserver(() => {
   stage.handleResize();
-  contactMesh.material.resolution.set(stage.viewer.renderer.domElement.width,
-    stage.viewer.renderer.domElement.height);
+  contactMesh.material.resolution.set(canvas.width,
+    canvas.height);
   positionClashMarkers(); positionDistanceLabels(); positionEditPreview();
 }).observe(document.body);
 stage.viewerControls.signals.changed.add(() => { positionClashMarkers(); positionDistanceLabels(); positionEditPreview(); });
@@ -669,7 +673,7 @@ function setSegment(mesh, index, start, end) {
   mesh.setMatrixAt(index, segmentMatrix);
 }
 function editTarget(pick, x = stage.mouseObserver.canvasPosition.x, y = stage.mouseObserver.canvasPosition.y) {
-  const picked = groups.find(item => item.component === pick?.component);
+  const picked = groupAtPick(pick);
   const group = picked || (!pick?.component ? editGroup : null);
   if (pick?.component && picked?.type !== 'ligand' || !group && !drawMode) return null;
   // NGL's atom pick follows the rendered sphere, including its edge at any zoom.
@@ -1095,8 +1099,7 @@ function failEdit(error) {
 function placeStandalone(x, y, preferred = null, repeats = 1, pegSide = null, pegPath = null) {
   if ((!drawMode && !editGroup) || loadCount || optimizationPending) return;
   const point = pointOnViewPlane(x, y);
-  const orientation = stage.viewerControls.rotation.clone().invert()
-    .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+  const orientation = viewOrientation();
   const right = new Vector3(1, 0, 0).applyQuaternion(orientation);
   const up = new Vector3(0, 1, 0).applyQuaternion(orientation);
   optimizationPending = true;
@@ -1604,8 +1607,11 @@ function finishOptimization(changed, unavailable = 0) {
     scoreBoth();
   } else {
     if (unavailable) status('Ligand bond data is unavailable.');
-    renderedRevision = analysisRevision;
-    renderInterfaces(displayedPairs);
+    // Starting an optimization drops any score still in flight, so rescore unless the displayed scores were current.
+    if (scoresWereCurrent) {
+      renderedRevision = analysisRevision;
+      renderInterfaces(displayedPairs);
+    } else scoreBoth();
   }
   updateHistoryButtons();
 }
@@ -1852,7 +1858,12 @@ function handleAnalysisMessage(event) {
     nextLigandOptimization();
   }
   if (data.type === 'optimizePpi') {
-    if (!optimizationPending || gesture || data.revision !== analysisRevision) return;
+    if (!optimizationPending || gesture) return;
+    if (data.revision !== analysisRevision) {
+      // The view changed during optimization; drop the stale reply but release the lock.
+      if (optimizingKey) finishOptimization(true);
+      return;
+    }
     const before = [], after = [];
     for (const result of data.transforms || []) {
       const group = groups.find(item => item.id === result.id);
@@ -2111,8 +2122,7 @@ async function mountGroup(group, add = true) {
 }
 function separateNewSource(existing, added) {
   if (!existing.length || !added.length) return;
-  const orientation = stage.viewerControls.rotation.clone().invert()
-    .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+  const orientation = viewOrientation();
   const right = new Vector3(1, 0, 0).applyQuaternion(orientation);
   function extent(items) {
     let min = Infinity, max = -Infinity;
@@ -2275,7 +2285,7 @@ function fitView() {
     const dx = width / 2 - (box.minX + box.maxX) / 2;
     const dy = height / 2 - (box.minY + box.maxY) / 2;
     if (Math.abs(dx) + Math.abs(dy) < 1) break;
-    const orientation = controls.rotation.clone().invert().multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+    const orientation = viewOrientation(controls);
     const scale = controls.getCanvasScaleFactor();
     controls.translate(new Vector3(1, 0, 0).applyQuaternion(orientation).multiplyScalar(dx * scale)
       .add(new Vector3(0, 1, 0).applyQuaternion(orientation).multiplyScalar(dy * scale)));
@@ -2378,10 +2388,12 @@ function restoreAtoms(changes, side) {
   renderInterfaces(displayedPairs);
   scoreBoth();
 }
-function restoreLigandGraph(action, side, rollback) {
+// Re-applies a ligand graph for undo/redo; `rollback` undoes the history move if applying fails.
+function restoreAsync(group, graph, rollback, finish = () => {}) {
   optimizationPending = true;
   updateHistoryButtons();
-  void applyLigandGraph(action.group, action[side]).then(() => {
+  void applyLigandGraph(group, graph).then(() => {
+    finish();
     displayedPairs = [];
     renderInterfaces(displayedPairs);
     scoreBoth();
@@ -2393,39 +2405,18 @@ function restoreLigandGraph(action, side, rollback) {
     updateHistoryButtons();
   });
 }
+const restoreLigandGraph = (action, side, rollback) => restoreAsync(action.group, action[side], rollback);
 function restoreSplitLigand(action, side, rollback) {
-  optimizationPending = true;
-  updateHistoryButtons();
-  void applyLigandGraph(action.group, action[side]).then(() => {
+  restoreAsync(action.group, action[side], rollback, () => {
     if (side === 'before') for (const child of [...action.children].reverse())
       Object.assign(child, removeGroup(child.group));
     else for (const child of action.children) restoreGroup(child);
-    displayedPairs = [];
-    renderInterfaces(displayedPairs);
-    scoreBoth();
-  }).catch(error => {
-    historyIndex += rollback;
-    status(error.message);
-  }).finally(() => {
-    optimizationPending = false;
-    updateHistoryButtons();
   });
 }
 function restoreJoinedLigands(action, side, rollback) {
-  optimizationPending = true;
-  updateHistoryButtons();
-  void applyLigandGraph(action.a, side === 'before' ? action.beforeA : action.afterA).then(() => {
+  restoreAsync(action.a, side === 'before' ? action.beforeA : action.afterA, rollback, () => {
     if (side === 'before') restoreGroup({ group: action.b, index: action.index });
     else Object.assign(action, removeGroup(action.b));
-    displayedPairs = [];
-    renderInterfaces(displayedPairs);
-    scoreBoth();
-  }).catch(error => {
-    historyIndex += rollback;
-    status(error.message);
-  }).finally(() => {
-    optimizationPending = false;
-    updateHistoryButtons();
   });
 }
 function undo() {
@@ -2486,8 +2477,7 @@ function beginGesture(kind, x, y, group) {
     worldCenter: item.component.getCenter().clone() }));
   const pivot = entries.reduce((center, entry) => center.add(groupCentroid(entry.group)), new Vector3())
     .divideScalar(entries.length);
-  const orientation = stage.viewerControls.rotation.clone().invert()
-    .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+  const orientation = viewOrientation();
   gesture = { kind, entries, pivot, x, y, orientation,
     preservesInterfaces: entries.length === visibleGroups().length, moved: false };
   updateHistoryButtons();
@@ -2552,7 +2542,6 @@ function endGesture(event) {
 }
 let cursorFrame = 0;
 let cursorPoint = null;
-const canvas = stage.viewer.renderer.domElement;
 const lassoLayer = $('lasso-layer');
 function lassoPoint(event) {
   const rect = lassoLayer.getBoundingClientRect();
@@ -2615,7 +2604,7 @@ lassoLayer.addEventListener('pointerup', event => {
   } else {
     const rect = lassoLayer.getBoundingClientRect();
     const pick = stage.pickingControls.pick(point[0], rect.height - point[1]);
-    const group = groups.find(item => item.component === pick?.component);
+    const group = groupAtPick(pick);
     if (group && !group.hidden) selectGroup(group, additive || event.shiftKey);
     else if (!additive && !event.shiftKey) selectGroups([]);
   }
@@ -2634,7 +2623,7 @@ canvas.addEventListener('click', event => {
   if (event.button !== 0 || editGroup || drawMode || loadCount || optimizationPending || gesture) return;
   const rect = canvas.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
-  const group = groups.find(item => item.component === pick?.component);
+  const group = groupAtPick(pick);
   if (group && !group.hidden) selectGroup(group, event.shiftKey);
   else selectGroups([]);
 });
@@ -2678,11 +2667,11 @@ window.addEventListener('blur', () => {
   pointerState.buttons = 0;
   updatePointerCursor();
 });
-stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
+canvas.addEventListener('pointerdown', event => {
   drawCandidate = null;
   if ((editGroup || drawMode) && editTool !== 'erase' && event.button === 0 && !event.shiftKey &&
       !event.altKey && !event.ctrlKey && !event.metaKey && !loadCount && !optimizationPending) {
-    const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
     const pick = stage.pickingControls.pick(x, y);
     const target = editTarget(pick, x, y);
@@ -2721,15 +2710,15 @@ stage.viewer.renderer.domElement.addEventListener('pointerdown', event => {
     event.button === 0 || event.button === 1 ? 'rotate' : null;
   if (!kind || event.altKey || event.metaKey ||
       loadCount || optimizationPending || editGroup || drawMode) return;
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
-  const group = groups.find(item => item.component === pick?.component);
+  const group = groupAtPick(pick);
   if (group && !group.hidden)
     objectDragCandidate = { group, x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind };
 }, true);
 function pegEndpointAt(candidate, event) {
   if (!candidate.group || !candidate.pegInput || !candidate.pegGraphs) return null;
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
   const pick = stage.pickingControls.pick(x, y);
   const pickedGroup = groups.find(group => group.component === pick?.component);
@@ -2771,7 +2760,7 @@ function pegEndpointAt(candidate, event) {
 }
 function drawEndpointAt(candidate, event) {
   if (!candidate.group) return null;
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const x = event.clientX - rect.left, y = rect.bottom - event.clientY;
   const target = editTarget(stage.pickingControls.pick(x, y), x, y);
   if (target?.kind !== 'atom' || target.group === candidate.group && target.index === candidate.index)
@@ -2796,7 +2785,7 @@ function drawEndpointAt(candidate, event) {
 }
 function pegDrag(candidate, event) {
   if (!candidate.pegOrigin) return null;
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const end = pointOnViewPlane(event.clientX - rect.left, rect.bottom - event.clientY,
     candidate.pegOrigin);
   const point = end.toArray();
@@ -2946,9 +2935,8 @@ window.addEventListener('pointerup', event => {
   suppressEditClick = true;
   setTimeout(() => { suppressEditClick = false; }, 0);
   if (!candidate.group) {
-    const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
-    const orientation = stage.viewerControls.rotation.clone().invert()
-      .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+    const rect = canvas.getBoundingClientRect();
+    const orientation = viewOrientation();
     const direction = new Vector3(dx, -dy, 0).applyQuaternion(orientation).normalize();
     const peg = editTool === 'peg' ? pegDrag(candidate, event) : null;
     placeStandalone(candidate.x - rect.left, rect.bottom - candidate.y,
@@ -2962,9 +2950,9 @@ window.addEventListener('pointerup', event => {
     if (peg) bridgePeg(candidate, endpoint.group, endpoint.index, peg);
     return;
   }
-  const rect = stage.viewer.renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
-  const targetGroup = groups.find(item => item.component === pick?.component);
+  const targetGroup = groupAtPick(pick);
   const target = pick?.atom || pick?.closestBondAtom;
   editGroup = candidate.group;
   drawMode = false;
@@ -2984,8 +2972,7 @@ window.addEventListener('pointerup', event => {
     return;
   }
   if (targetGroup && targetGroup !== candidate.group) return;
-  const orientation = stage.viewerControls.rotation.clone().invert()
-    .multiply(stage.viewer.camera.getWorldQuaternion(new Quaternion()));
+  const orientation = viewOrientation();
   const direction = new Vector3(1, 0, 0).applyQuaternion(orientation).multiplyScalar(dx)
     .add(new Vector3(0, 1, 0).applyQuaternion(orientation).multiplyScalar(-dy)).normalize();
   if (ringTemplates[editTool] || editTool === 'peg') {
@@ -3169,6 +3156,7 @@ function followerLigands(protein) {
     return owner === protein;
   })()).map(group => group.id);
 }
+let scoresWereCurrent = true;
 function beginOptimization(key) {
   stopSelection();
   optimizationPending = true;
@@ -3178,6 +3166,7 @@ function beginOptimization(key) {
   if (analysisTimer) clearTimeout(analysisTimer);
   analysisTimer = null;
   scorePending.fast = scorePending.full = null;
+  scoresWereCurrent = renderedRevision === analysisRevision;
   const revision = ++analysisRevision;
   renderInterfaces(displayedPairs);
   return revision;

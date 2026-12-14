@@ -1,9 +1,9 @@
 import { Quaternion, Vector3 } from 'three';
 import { addAtomPosition, canGrow } from './ligand-edit.js';
+import { vdwRadius } from './elements.js';
 
-const radii = { C: 1.7, N: 1.55, O: 1.52, S: 1.8, P: 1.8, F: 1.47, CL: 1.75, BR: 1.85, I: 1.98 };
 const vector = atom => new Vector3(atom.x, atom.y, atom.z);
-const radius = atom => radii[atom.element] || 1.7;
+const radius = atom => vdwRadius(atom.element);
 const cell = 6;
 const key = point => `${Math.floor(point.x / cell)}|${Math.floor(point.y / cell)}|${Math.floor(point.z / cell)}`;
 
