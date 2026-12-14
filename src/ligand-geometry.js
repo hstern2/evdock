@@ -116,7 +116,11 @@ export function sp2Centers(atoms, bonds, cycles = aromaticCycles(atoms, bonds)) 
   } else if (order === 3 && atoms[a] && atoms[b]) {
     triple.add(a); triple.add(b);
   }
-  for (let i = 0; i < atoms.length; i++) if (multiple[i] === 1 && !triple.has(i)) centers.add(i);
+  const degree = atoms.map(() => 0);
+  for (const [a, b] of bonds) if (atoms[a] && atoms[b]) { degree[a]++; degree[b]++; }
+  // Sulfoxide, sulfone, and phosphoryl centers are pyramidal or tetrahedral, never trigonal planar.
+  for (let i = 0; i < atoms.length; i++) if (multiple[i] === 1 && !triple.has(i) && degree[i] <= 3 &&
+      atoms[i].element !== 'S' && atoms[i].element !== 'P') centers.add(i);
   for (const cycle of cycles) for (const index of cycle) centers.add(index);
   for (const [carbon, nitrogen] of planarBonds(atoms, bonds))
     if (atoms[carbon]?.element === 'C' && atoms[nitrogen]?.element === 'N') centers.add(nitrogen);
@@ -312,7 +316,7 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
         (linear(center) ? 180 :
         sp2.has(center) ? attached.length === 3 && aromaticOpenings.has(center) ?
           (360 - aromaticOpenings.get(center)) / 2 : 120 :
-        element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' ? 100 : 109.5);
+        element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' && attached.length <= 2 ? 100 : 109.5);
       const target = cage.has(center) && cage.has(a) && cage.has(b) ?
         Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
         Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));

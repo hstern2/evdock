@@ -209,3 +209,23 @@ test('hypervalent sulfur accepts more bonds and aromatic heteroatom bonds are sh
   assert.ok(idealBondLength('C', 'S', 4, true) > 1.65 && idealBondLength('C', 'N', 4, true) < 1.4);
   assert.equal(idealBondLength('C', 'C', 4, true), 1.4);
 });
+
+test('cycling S-O bonds on a drawn sulfone keeps both oxygens apart', () => {
+  let atoms = [{ element: 'C', x: 0, y: 0, z: 0 }, { element: 'S', x: 1.81, y: 0, z: 0 }];
+  let bonds = [[0, 1, 1]];
+  for (const element of ['C', 'O', 'O']) {
+    const point = addAtomPosition(atoms, bonds, 1, element, [], 1);
+    atoms = [...atoms, { element, x: point[0], y: point[1], z: point[2] }];
+    bonds = [...bonds, [1, atoms.length - 1, 1]];
+  }
+  for (const edge of [2, 3]) {
+    const next = nextAllowedBondOrder(atoms, bonds, edge);
+    assert.equal(next.order, 2);
+    const moved = closeRingGeometry(atoms, bonds, bonds[edge][0], bonds[edge][1], next.order, [], true);
+    const relaxed = relaxAddedGeometry(atoms.map((atom, i) => ({ ...atom, x: moved[i][0], y: moved[i][1], z: moved[i][2] })),
+      next.bonds, atoms.length, [], { editedAtoms: [bonds[edge][0], bonds[edge][1]] });
+    const gap = (i, j) => Math.hypot(relaxed[i].x - relaxed[j].x, relaxed[i].y - relaxed[j].y, relaxed[i].z - relaxed[j].z);
+    assert.ok(gap(3, 4) > 2.2, `O-O ${gap(3, 4).toFixed(2)} Å after cycling bond ${edge}`);
+    atoms = relaxed; bonds = next.bonds;
+  }
+});
