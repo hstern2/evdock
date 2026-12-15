@@ -48,3 +48,14 @@ test('PPI refinement on a ~1500-atom interface stays fast and ignores distant at
   assert.ok(elapsed < 1500, `PPI refinement took ${elapsed.toFixed(0)} ms`);
   if (result) assert.ok(result.after.clashes <= result.before.clashes);
 });
+
+test('gradient refinement settles a loose contact into a lower-energy, clash-free pose', () => {
+  const fixed = Array.from({ length: 30 }, (_, i) =>
+    ({ x: (i % 6) * 3.8, y: Math.floor(i / 6) * 3.8, z: 0, element: 'C', residue: `A${i}` }));
+  const moving = fixed.map((atom, i) => ({ ...atom, z: 4.6, x: atom.x + 0.5, residue: `B${i}` }));
+  const result = optimizePpi(fixed, moving);
+  assert.ok(result);
+  assert.equal(result.after.clashes, 0);
+  assert.ok(result.after.energy < result.before.energy);
+  assert.ok(Math.hypot(...result.translation) < 3.3);
+});

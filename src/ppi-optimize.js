@@ -9,6 +9,15 @@ function rotationMatrix(angles) {
     -sy, cy * sx, cy * cx];
 }
 
+// d(rotationMatrix)/d(ax, ay, az), each as a 3x3 row-major array.
+function rotationDerivatives([ax, ay, az]) {
+  const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay), cz = Math.cos(az), sz = Math.sin(az);
+  return [
+    [0, cz * sy * cx + sz * sx, -cz * sy * sx + sz * cx, 0, sz * sy * cx - cz * sx, -sz * sy * sx - cz * cx, 0, cy * cx, -cy * sx],
+    [-cz * sy, cz * cy * sx, cz * cy * cx, -sz * sy, sz * cy * sx, sz * cy * cx, -cy, -sy * sx, -sy * cx],
+    [-sz * cy, -sz * sy * sx - cz * cx, -sz * sy * cx + cz * sx, cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx, 0, 0, 0]];
+}
+
 function rotate(point, center, matrix, translation) {
   const x = point.x - center[0], y = point.y - center[1], z = point.z - center[2];
   return [center[0] + matrix[0] * x + matrix[1] * y + matrix[2] * z + translation[0],
@@ -99,7 +108,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
   let anchorPose = pose;
   let translationWeight = 2, rotationWeight = 360;
   const cutoff2 = cutoff * cutoff;
-  function evaluate(candidate, metrics = false, everything = false) {
+  function evaluate(candidate, metrics = false, everything = false, withGradient = false) {
     const translation = candidate.translation, angles = candidate.rotation;
     const m = rotationMatrix(angles);
     let energy = translationWeight * translation.reduce((sum, value, axis) => sum + (value - anchorPose.translation[axis]) ** 2, 0) +
@@ -108,8 +117,17 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
     const contacts = metrics ? new Set() : null;
     const list = everything ? everyAtom : nearAtoms;
     const { start, order } = grid;
+    // Gradient over [tx, ty, tz, ax, ay, az]; each atom's force is applied through dx/dangle once, after its pair loop.
+    const gradient = withGradient ? new Float64Array(6) : null;
+    let d0, d1, d2m;
+    if (gradient) {
+      [d0, d1, d2m] = rotationDerivatives(angles);
+      for (let k = 0; k < 3; k++) gradient[k] = 2 * translationWeight * (translation[k] - anchorPose.translation[k]);
+      for (let k = 0; k < 3; k++) gradient[3 + k] = 2 * rotationWeight * (angles[k] - anchorPose.rotation[k]);
+    }
     for (let n = 0; n < list.length; n++) {
       const i = list[n], rx = mx[i], ry = my[i], rz = mz[i];
+      let fx = 0, fy = 0, fz = 0;
       const x = center[0] + m[0] * rx + m[1] * ry + m[2] * rz + translation[0];
       const y = center[1] + m[3] * rx + m[4] * ry + m[5] * rz + translation[1];
       const z = center[2] + m[6] * rx + m[7] * ry + m[8] * rz + translation[2];
@@ -126,15 +144,34 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
               const d = Math.sqrt(d2), sum = mr[i] + grid.radius[j];
               const limit = mMetal[i] && grid.donor[j] || grid.metal[j] && mDonor[i] ? 1.75 : sum - 0.6;
               if (d < limit) clashes++;
-              if (d < limit + 0.15) energy += 36 * (limit + 0.15 - d) ** 2;
-              if (!mTarget[i] || !grid.target[j]) continue;
-              if (contacts && d < 5.5) contacts.add(mRes[i] * grid.residues + grid.residue[j]);
-              const offset = (d - sum - 0.25) / 0.8;
-              if (Math.abs(offset) < 3) energy -= 0.1 * Math.exp(-0.5 * offset * offset);
+              let slope = 0;
+              if (d < limit + 0.15) {
+                energy += 36 * (limit + 0.15 - d) ** 2;
+                slope = -72 * (limit + 0.15 - d);
+              }
+              if (mTarget[i] && grid.target[j]) {
+                if (contacts && d < 5.5) contacts.add(mRes[i] * grid.residues + grid.residue[j]);
+                const offset = (d - sum - 0.25) / 0.8;
+                if (Math.abs(offset) < 3) {
+                  const well = 0.1 * Math.exp(-0.5 * offset * offset);
+                  energy -= well;
+                  slope += well * offset / 0.8;
+                }
+              }
+              if (gradient && slope) {
+                const scale = slope / Math.max(d, 1e-6);
+                fx += ox * scale; fy += oy * scale; fz += oz * scale;
+              }
             }
           }
+      if (gradient && (fx || fy || fz)) {
+        gradient[0] += fx; gradient[1] += fy; gradient[2] += fz;
+        for (const [k, dm] of [d0, d1, d2m].entries())
+          gradient[3 + k] += fx * (dm[0] * rx + dm[1] * ry + dm[2] * rz) +
+            fy * (dm[3] * rx + dm[4] * ry + dm[5] * rz) + fz * (dm[6] * rx + dm[7] * ry + dm[8] * rz);
+      }
     }
-    return { energy, clashes, contacts: contacts?.size };
+    return { energy, clashes, contacts: contacts?.size, gradient };
   }
   let initial = evaluate(pose, true, true);
   const severe = initial.clashes > 500;
@@ -166,10 +203,69 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
       best = next; bestScore = nextScore;
     }
   }
+  // Quasi-Newton minimization of `evaluate` over the 6 rigid-body numbers, starting from `best`. Rotations are scaled
+  // by the structure's radius so one unit is about 1 Å everywhere. `limit` bounds the move from a reference pose;
+  // `clear` rejects steps that leave any clash. Updates `best` and `bestScore`.
+  const spread = Math.max(1, Math.sqrt(mx.reduce((sum, value, i) => sum + value * value + my[i] * my[i] + mz[i] * mz[i], 0) / mobileCount));
+  const toPose = u => ({ translation: [u[0], u[1], u[2]], rotation: [u[3] / spread, u[4] / spread, u[5] / spread] });
+  const fromPose = pose => [...pose.translation, ...pose.rotation.map(value => value * spread)];
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+  function descend({ limit = null, clear = false, iterations = 40 } = {}) {
+    let u = fromPose(best), state = evaluate(best, false, false, true);
+    if (clear && state.clashes) return;
+    const scaled = gradient => [gradient[0], gradient[1], gradient[2],
+      gradient[3] / spread, gradient[4] / spread, gradient[5] / spread];
+    let g = scaled(state.gradient);
+    const history = [];
+    for (let iteration = 0; iteration < iterations; iteration++) {
+      if (Math.max(...g.map(Math.abs)) < 0.02) break;
+      const direction = g.slice(), coefficients = [];
+      for (let i = history.length - 1; i >= 0; i--) {
+        coefficients[i] = history[i].inverse * dot(history[i].s, direction);
+        for (let k = 0; k < 6; k++) direction[k] -= coefficients[i] * history[i].y[k];
+      }
+      if (history.length) {
+        const { s, y } = history.at(-1), scale = dot(s, y) / dot(y, y);
+        for (let k = 0; k < 6; k++) direction[k] *= scale;
+      }
+      for (let i = 0; i < history.length; i++) {
+        const coefficient = history[i].inverse * dot(history[i].y, direction);
+        for (let k = 0; k < 6; k++) direction[k] += history[i].s[k] * (coefficients[i] - coefficient);
+      }
+      for (let k = 0; k < 6; k++) direction[k] = -direction[k];
+      if (dot(direction, g) >= 0) { history.length = 0; for (let k = 0; k < 6; k++) direction[k] = -g[k]; }
+      let step = Math.min(1, 1 / Math.max(...direction.map(Math.abs)));
+      let accepted = null;
+      for (let attempt = 0; attempt < 10 && !accepted; attempt++, step *= 0.5) {
+        let next = u.map((value, k) => value + step * direction[k]);
+        if (limit) {
+          const trial = toPose(next), reference = limit.pose;
+          const t = trial.translation.map((value, k) => value - reference.translation[k]);
+          const r = trial.rotation.map((value, k) => value - reference.rotation[k]);
+          const tScale = Math.min(1, limit.translation / (Math.hypot(...t) || 1));
+          const rScale = Math.min(1, limit.rotation / (Math.hypot(...r) || 1));
+          if (tScale < 1 || rScale < 1) next = fromPose({
+            translation: t.map((value, k) => reference.translation[k] + value * tScale),
+            rotation: r.map((value, k) => reference.rotation[k] + value * rScale) });
+        }
+        const score = evaluate(toPose(next), false, false, true);
+        if (score.energy < state.energy - 1e-9 && !(clear && score.clashes)) accepted = { next, score };
+      }
+      if (!accepted) break;
+      const s = accepted.next.map((value, k) => value - u[k]), newG = scaled(accepted.score.gradient);
+      const y = newG.map((value, k) => value - g[k]), sy = dot(s, y);
+      if (sy > 1e-12) { history.push({ s, y, inverse: 1 / sy }); if (history.length > 6) history.shift(); }
+      const gain = state.energy - accepted.score.energy;
+      u = accepted.next; state = accepted.score; g = newG;
+      if (gain < 1e-3) break;
+    }
+    best = toPose(u);
+    bestScore = evaluate(best, true);
+  }
   const lowerEnergy = (score, current) => score.energy < current.energy - 1e-4;
   const withinLimits = trial => Math.hypot(...trial.translation) <= maxTranslation &&
     Math.hypot(...trial.rotation) <= maxRotation;
-  climb(steps, severe ? 12 : 7, { allowed: withinLimits, accept: lowerEnergy });
+  descend({ limit: { pose, translation: maxTranslation, rotation: maxRotation }, iterations: severe ? 80 : 40 });
   if (bestScore.clashes) climb([[0.16, 0.012], [0.08, 0.006], [0.04, 0.003]], 5, {
     allowed: withinLimits, stop: () => !bestScore.clashes,
     accept: (score, current) => score.clashes < current.clashes ||
@@ -226,14 +322,8 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = []) {
       for (const smooth of cycle === 0 ? [true] : [false, true]) {
         if (smooth) { translationWeight = 0; rotationWeight = 0; }
         bestScore = evaluate(best);
-        const levels = smooth ? [[0.8, 0.05], [0.4, 0.025], [0.18, 0.012], [0.08, 0.005]] :
-          [[0.4, 0.035], [0.18, 0.016], [0.08, 0.007]];
-        climb(levels, 25, {
-          allowed: smooth ? undefined : trial =>
-            Math.hypot(...trial.translation.map((value, i) => value - anchorPose.translation[i])) <= 3.2 &&
-            Math.hypot(...trial.rotation.map((value, i) => value - anchorPose.rotation[i])) <= 0.15,
-          accept: (score, current) => !score.clashes && lowerEnergy(score, current)
-        });
+        descend({ clear: true, iterations: 60, limit: smooth ? null :
+          { pose: anchorPose, translation: 3.2, rotation: 0.15 } });
       }
       const scored = evaluate(best, true);
       if (scored.contacts > winningScore.contacts ||
