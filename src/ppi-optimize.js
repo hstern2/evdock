@@ -109,7 +109,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadl
   let anchorPose = pose;
   let translationWeight = 2, rotationWeight = 360;
   const cutoff2 = cutoff * cutoff;
-  function evaluate(candidate, metrics = false, everything = false, withGradient = false) {
+  function evaluate(candidate, metrics = false, everything = false, withGradient = false, stopAtClash = false) {
     const translation = candidate.translation, angles = candidate.rotation;
     const m = rotationMatrix(angles);
     let energy = translationWeight * translation.reduce((sum, value, axis) => sum + (value - anchorPose.translation[axis]) ** 2, 0) +
@@ -144,7 +144,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadl
               if (d2 > cutoff2) continue;
               const d = Math.sqrt(d2), sum = mr[i] + grid.radius[j];
               const limit = mMetal[i] && grid.donor[j] || grid.metal[j] && mDonor[i] ? 1.75 : sum - 0.6;
-              if (d < limit) clashes++;
+              if (d < limit) { clashes++; if (stopAtClash) return { energy, clashes, contacts: undefined, gradient: null }; }
               let slope = 0;
               if (d < limit + 0.15) {
                 energy += 36 * (limit + 0.15 - d) ** 2;
@@ -286,7 +286,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadl
         rotation: [...start.rotation],
       });
       while (high <= 64) {
-        score = evaluate(trialAt(high));
+        score = evaluate(trialAt(high), false, false, false, true);
         if (!score.clashes) break;
         low = high;
         high *= 2;
@@ -294,7 +294,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadl
       if (score.clashes) continue;
       for (let i = 0; i < 4; i++) {
         const mid = (low + high) / 2;
-        if (evaluate(trialAt(mid)).clashes) low = mid;
+        if (evaluate(trialAt(mid), false, false, false, true).clashes) low = mid;
         else high = mid;
       }
       const candidate = trialAt(high + 0.04);
