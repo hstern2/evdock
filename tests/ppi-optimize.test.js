@@ -59,3 +59,10 @@ test('gradient refinement settles a loose contact into a lower-energy, clash-fre
   assert.ok(result.after.energy < result.before.energy);
   assert.ok(Math.hypot(...result.translation) < 3.3);
 });
+
+test('an expired deadline still returns a valid pose or nothing', () => {
+  const fixed = [{ x: 0, y: 0, z: 0, element: 'C', residue: 'A1' }];
+  const moving = [{ x: 2.5, y: 0, z: 0, element: 'C', residue: 'B1' }];
+  const result = optimizePpi(fixed, moving, [], [], performance.now() - 1);
+  assert.ok(result === null || result.after.clashes <= result.before.clashes);
+});

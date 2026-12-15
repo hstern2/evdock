@@ -529,8 +529,9 @@ self.onmessage = event => {
     let result = null, currentMoving = moving, currentFollowers = followers;
     const accumulated = new Matrix4();
     let before = null;
-    for (let pass = 0; pass < 4; pass++) {
-      const step = optimizePpi(fixed, currentMoving, currentFollowers, obstacles);
+    const deadline = performance.now() + 250;
+    for (let pass = 0; pass < 4 && (!pass || performance.now() < deadline); pass++) {
+      const step = optimizePpi(fixed, currentMoving, currentFollowers, obstacles, deadline);
       if (!step) break;
       if (!before) before = step.before;
       result = step;
