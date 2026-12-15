@@ -229,8 +229,21 @@ function metalContact(a, b, d2) {
   return d2 >= 0.5 ** 2 && d2 <= 3 ** 2 &&
     (coordinatesMetal(a.element, b.element) || coordinatesMetal(b.element, a.element));
 }
+function disulfide(a, b, d2) {
+  return a.element === 'S' && b.element === 'S' && a.atomName === 'SG' && b.atomName === 'SG' &&
+    d2 >= 1.7 ** 2 && d2 <= 2.4 ** 2;
+}
+// Polar beats hydrophobic only when its atoms are closer, so a Ser OG...Cys SG contact is not hidden by a farther CB...CB one.
+function preferred(kind, d2, old) {
+  if (!old) return true;
+  const rank = contactRank[kind] || 0, oldRank = contactRank[old.kind] || 0;
+  if ((kind === 'polar' && old.kind === 'hydrophobic') || (kind === 'hydrophobic' && old.kind === 'polar'))
+    return d2 < old.d2;
+  return rank > oldRank || kind === old.kind && d2 < old.d2;
+}
 function contactKind(a, b, d2) {
   if (metalContact(a, b, d2)) return 'metal';
+  if (disulfide(a, b, d2)) return null;
   if (d2 < (a.r + b.r - 0.6) ** 2) return 'clash';
   if (d2 <= 4 ** 2 && ((basicAtom(a) && acidicAtom(b)) || (basicAtom(b) && acidicAtom(a)))) return 'salt';
   if (d2 >= 2.4 ** 2 && d2 <= 3.5 ** 2 &&
@@ -277,12 +290,11 @@ function pairScore(a, b, gridA, gridB, groupA, groupB, fast = false) {
       const bKey = groupB.type === 'ligand' ? `${q.residue}:${j}` : q.residue;
       const label = `${aKey}|${bKey}`;
       const kind = contactKind(p, q, d2), old = contacts.get(label);
-      if (!old || (contactRank[kind] || 0) > (contactRank[old.kind] || 0) ||
-          kind === old.kind && d2 < old.d2)
+      if (preferred(kind, d2, old))
         contacts.set(label, { a: [p.x, p.y, p.z], b: [q.x, q.y, q.z],
           aKey, bKey, aResidue: p.residue, bResidue: q.residue,
           aResName: p.resName, bResName: q.resName, d2, kind });
-      if (d2 < (p.r + q.r - 0.6) ** 2 && !metalContact(p, q, d2)) {
+      if (d2 < (p.r + q.r - 0.6) ** 2 && !metalContact(p, q, d2) && !disulfide(p, q, d2)) {
         const overlap = p.r + q.r - Math.sqrt(d2);
         if (!clashSites.has(label) || overlap > clashSites.get(label).overlap)
           clashSites.set(label, { a: [p.x, p.y, p.z], b: [q.x, q.y, q.z],

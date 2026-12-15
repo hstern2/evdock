@@ -372,3 +372,19 @@ test('ring tool and Optimize keep a fused aromatic system flat beside a pocket a
       Math.abs(distance(points[i], points[j]) - 1.4) < (pass ? 0.05 : 0.08)));
   }
 });
+
+test('polar Ser-Cys contact beats a farther CB-CB contact; disulfides are not clashes', () => {
+  const atom = (x, element, residue, atomName, resName) => ({ x, y: 0, z: 0, element, residue, atomName, resName });
+  const pair = (a, b) => {
+    send({ type: 'add', fastOnly: true, group: { id: 911, type: 'protein', atoms: a } });
+    send({ type: 'add', fastOnly: true, group: { id: 912, type: 'protein', atoms: b } });
+    return send({ type: 'score', fast: true, transforms: [911, 912].map(id =>
+      ({ id, matrix: new Matrix4().toArray() })) }).pairs[0];
+  };
+  const polar = pair([atom(0, 'C', 'A1', 'CB', 'SER'), atom(0.1, 'O', 'A1', 'OG', 'SER')],
+    [atom(3.9, 'C', 'B1', 'CB', 'CYS'), atom(3.3, 'S', 'B1', 'SG', 'CYS')]);
+  assert.deepEqual(polar.lines.map(line => line.kind), ['polar']);
+  const bonded = pair([atom(0, 'S', 'A1', 'SG', 'CYS')], [atom(2.05, 'S', 'B1', 'SG', 'CYS')]);
+  assert.equal(bonded.clashes, 0);
+  assert.equal(bonded.contacts, 0);
+});
