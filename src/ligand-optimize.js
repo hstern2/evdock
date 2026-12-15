@@ -319,11 +319,12 @@ function interfaceContacts(atoms, environment, targetId, targetType) {
   return atomPairs + residues.size;
 }
 
-export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {
+// `budget` is the milliseconds after which no further passes start.
+export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', budget = 250) {
   const target = environment.filter(atom => targetId === null || atom.groupId === targetId);
   let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId, targetType);
   let clashes = Infinity;
-  const deadline = performance.now() + 250;
+  const deadline = performance.now() + budget;
   for (let pass = 0; pass < 24; pass++) {
     if (pass && performance.now() >= deadline) break;
     const step = optimizeLigand(current, bonds, environment, targetId, targetType);

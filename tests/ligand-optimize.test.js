@@ -90,12 +90,12 @@ test('a fused ligand settles after clash removal and contact gain in one click',
     }));
   const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
   const ligand = fuseRing(ring.atoms, ring.bonds, 0, 1, 'cyclopentyl');
-  const first = refineLigand(ligand.atoms, ligand.bonds, environment, null, 'mixed');
+  const first = refineLigand(ligand.atoms, ligand.bonds, environment, null, 'mixed', Infinity);
   assert.ok(first);
   assert.equal(first.after, 0);
   const settled = ligand.atoms.map((atom, i) => ({ ...atom,
     x: first.positions[i][0], y: first.positions[i][1], z: first.positions[i][2] }));
-  assert.equal(refineLigand(settled, ligand.bonds, environment, null, 'mixed'), null);
+  assert.equal(refineLigand(settled, ligand.bonds, environment, null, 'mixed', Infinity), null);
 });
 
 test('ligand pair refinement increases atom contacts and then settles', () => {
