@@ -87,3 +87,11 @@ test('PDB chemical component lookup uses its curated identifier', async () => {
     assert.ok(calls.every(url => !url.includes('fastidentity')));
   } finally { globalThis.fetch = original; }
 });
+
+test('database and vendor codes are not used as molecule names', async () => {
+  const { isReadableName } = await import('../src/molecule-info.js');
+  for (const bad of ['CHEMBL1234567', 'SCHEMBL4521', 'BDBM50123456', 'AKOS015912345', 'NSC 12345', 'ZINC000012345678', '', '1234567'])
+    assert.equal(isReadableName(bad), false, bad);
+  for (const good of ['Ethanol', 'Aspirin', '2-Propanol', '1,2-Dichloroethane', '5-Fluorouracil', 'Acetic acid'])
+    assert.equal(isReadableName(good), true, good);
+});

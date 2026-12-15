@@ -10,7 +10,7 @@ import { isGroupHovered, nextSelection, nextMoleculeName } from './group-interac
 import { pointInPolygon } from './lasso.js';
 import { parsePdb } from './pdb.js';
 import { scenePdb } from './pdb-export.js';
-import { localMoleculeInfo, lookupMolecule, moleculeKey } from './molecule-info.js';
+import { isReadableName, localMoleculeInfo, lookupMolecule, moleculeKey } from './molecule-info.js';
 import { contactColors, contactStyles } from './contact-styles.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
@@ -408,7 +408,7 @@ function scheduleMoleculeName(group) {
     if (!groups.includes(group) || group.renamed || group.autoNameKey !== key) return;
     moleculeLookup(group, graph, key).then(record => {
       if (!groups.includes(group) || group.renamed || group.autoNameKey !== key ||
-          record.source !== 'Structure match' || !record.Title || record.Title.length > 48) return;
+          record.source !== 'Structure match' || !isReadableName(record.Title)) return;
       group.name = record.Title;
       renderGroups();
     }).catch(() => {});

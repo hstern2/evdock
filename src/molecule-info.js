@@ -118,3 +118,11 @@ export async function lookupMolecule(graph, ccdId = null) {
   return { ...property, source, ccdId, ccdName,
     wikipedia: await findWikipediaPage(property.Title).catch(() => null) };
 }
+
+// True for a title worth using as a molecule's name; database and vendor codes (CHEMBL123, SCHEMBL4567, BDBM5001...) are not.
+export function isReadableName(title) {
+  if (!title || title.length > 40) return false;
+  if (/^(CHEMBL|SCHEMBL|BDBM|AKOS|MFCD|ZINC|NSC|DTXSID|DTXCID|CID|UNII|BRN|EINECS|CAS|SB|CS-|HY-|STK|BAS|MLS|SR-|CCG|NCGC|SMR|Oprea|AC1|DB)[-_ ]?\d/i.test(title)) return false;
+  if (/\d{5,}/.test(title)) return false;
+  return /[a-z]{3}/i.test(title);
+}
