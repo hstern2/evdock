@@ -16,7 +16,7 @@ function environmentGrid(atoms) {
   return cells;
 }
 
-function ligandGeometry(atoms, bonds, origin) {
+function ligandGeometry(atoms, bonds, origin, designated = []) {
   const count = atoms.length, adjacency = Array.from({ length: count }, () => []);
   const aromatic = aromaticCycles(atoms, bonds);
   const sp2 = sp2Centers(atoms, bonds, aromatic);
@@ -60,10 +60,15 @@ function ligandGeometry(atoms, bonds, origin) {
     const minimum = Math.min(distance(origin, i, j) + 0.05, radius(atoms[i].element) + radius(atoms[j].element) - 0.55);
     internal.push({ i, j, minimum });
   }
+  // Designated handedness (recorded when the molecule was loaded) overrides the sign of the current geometry.
+  const named = new Map(designated.filter(([j, a, b, c]) => [a, b, c].every(i => adjacency[j]?.includes(i)))
+    .map(record => [record[0], record]));
   const stereo = adjacency.flatMap((neighbors, center) => {
     if (neighbors.length < 3 || sp2.has(center) && !cage.has(center)) return [];
-    const [a, b, c] = neighbors;
+    const record = named.get(center);
+    const [a, b, c] = record ? record.slice(1, 4) : neighbors;
     const volume = signedVolume(origin, center, a, b, c);
+    if (record) return [{ center, a, b, c, volume: record[4] * Math.max(Math.abs(volume), 1.5) }];
     return Math.abs(volume) > 0.5 ? [{ center, a, b, c, volume }] : [];
   });
   const planar = adjacency.flatMap((neighbors, center) =>
@@ -81,12 +86,12 @@ function signedVolume(xyz, center, a, b, c) {
   return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
 }
 
-export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', tick = null) {
+export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', tick = null, designated = []) {
   if (!atoms.length || !environment.length) return null;
   const ligandOnly = targetType === 'ligand' || targetType === 'mixed' &&
     environment.every(atom => atom.groupType === 'ligand');
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
-  const { constraints, internal, stereo, planar } = ligandGeometry(atoms, bonds, origin);
+  const { constraints, internal, stereo, planar } = ligandGeometry(atoms, bonds, origin, designated);
   const volumeTerms = [...stereo, ...planar];
   const grid = environmentGrid(environment);
   const tether = ligandOnly ? 0.06 : 0.12;
@@ -321,14 +326,14 @@ function interfaceContacts(atoms, environment, targetId, targetType) {
 }
 
 // `budget` is the milliseconds after which no further passes start; `tick` is called between search steps.
-export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', budget = 250, tick = null) {
+export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', budget = 250, tick = null, designated = []) {
   const target = environment.filter(atom => targetId === null || atom.groupId === targetId);
   let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId, targetType);
   let clashes = Infinity;
   const deadline = performance.now() + budget;
   for (let pass = 0; pass < 24; pass++) {
     if (pass && performance.now() >= deadline) break;
-    const step = optimizeLigand(current, bonds, environment, targetId, targetType, tick);
+    const step = optimizeLigand(current, bonds, environment, targetId, targetType, tick, designated);
     if (!step) break;
     if (pass === 0) clashes = step.before;
     const candidate = current.map((atom, i) => ({ ...atom,

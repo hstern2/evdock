@@ -5,6 +5,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeBondComponents } from './ligand-edit.js';
+import { captureStereo } from './ligand-forcefield.js';
 import { pegFragment, pegUnitsForDistance, ringTemplates } from './ligand-fragments.js';
 import { isGroupHovered, nextSelection, nextMoleculeName } from './group-interaction.js';
 import { pointInPolygon } from './lasso.js';
@@ -904,6 +905,30 @@ function applyAtomSnapshot(group, snapshot) {
   syncAtomWorkers(group);
   stage.viewer.requestRender();
 }
+// Each tetrahedral centre's handedness is remembered by atom name, the first time it appears with valid geometry
+// (a loaded structure, or a drawn centre right after an edit), so Optimize keeps the designated stereoisomer.
+const stereoKey = atom => `${atom.residue}|${atom.line.slice(12, 16).trim()}`;
+function resolveStereo(group) {
+  const index = new Map(group.atoms.map((atom, i) => [stereoKey(atom), i]));
+  return (group.stereo || []).flatMap(([center, a, b, c, sign]) => {
+    const found = [center, a, b, c].map(key => index.get(key));
+    return found.every(Number.isInteger) ? [[...found, sign]] : [];
+  });
+}
+function rememberStereo(group) {
+  if (group.type !== 'ligand') return;
+  try {
+    const keys = group.atoms.map(stereoKey);
+    if (new Set(keys).size !== keys.length) return;
+    const graph = ligandGraph(group);
+    const bonded = new Set(graph.bonds.flatMap(([a, b]) => [`${a}:${b}`, `${b}:${a}`]));
+    const valid = resolveStereo(group).filter(([j, a, b, c]) => [a, b, c].every(i => bonded.has(`${j}:${i}`)));
+    const known = new Set(valid.map(record => record[0]));
+    group.stereo = valid.map(([j, a, b, c, sign]) => [keys[j], keys[a], keys[b], keys[c], sign]);
+    for (const [j, a, b, c, sign] of captureStereo(graph.atoms, graph.bonds))
+      if (!known.has(j)) group.stereo.push([keys[j], keys[a], keys[b], keys[c], sign]);
+  } catch { /* no record is kept; Optimize falls back to the current geometry */ }
+}
 function ligandInput(group) {
   const store = group.component.structure.atomStore;
   if (store.count !== group.atoms.length || group.atoms.some((atom, i) =>
@@ -1014,6 +1039,7 @@ async function applyLigandGraph(group, graph) {
     applyTransform(group, graph.transform);
     stage.removeComponent(previous.component);
     if (editPreview?.group === group) showEditPreview(null);
+    rememberStereo(group);
     syncWorkerModel(group);
     renderGroups();
     stage.viewer.requestRender();
@@ -2208,6 +2234,7 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
         group.bondsByResidue.get(bond.residue).push(bond);
       }
       await mountGroup(group);
+      rememberStereo(group);
       if (group.type === 'ligand' && format !== 'sdf') {
         group.ccdId = group.atoms[0].line.slice(17, 20).trim().toUpperCase();
         group.ccdKey = moleculeKey(ligandGraph(group));

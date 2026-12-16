@@ -3,8 +3,9 @@ import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
 import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
-import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry, relaxLigandGeometry } from './ligand-geometry.js';
+import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
+import { relaxMolecule } from './ligand-forcefield.js';
 import { coordinatesMetal, vdwRadius as radius } from './elements.js';
 
 const groups = new Map();
@@ -403,11 +404,21 @@ self.onmessage = event => {
     const distorted = planarizeSp2Geometry(message.atoms, message.bonds, 1).some((atom, i) =>
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
         atom.z - message.atoms[i].z) > 0.05);
-    const needsInternalRelax = distorted || hasDistortedAromaticBonds(projected, message.bonds) ||
+    const designated = message.stereo || [];
+    const invertedStereo = designated.some(([j, a, b, c, sign]) => {
+      const at = index => message.atoms[index];
+      if (![j, a, b, c].every(at)) return false;
+      const u = [at(a).x - at(j).x, at(a).y - at(j).y, at(a).z - at(j).z];
+      const v = [at(b).x - at(j).x, at(b).y - at(j).y, at(b).z - at(j).z];
+      const w = [at(c).x - at(j).x, at(c).y - at(j).y, at(c).z - at(j).z];
+      return sign * (u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) +
+        u[2] * (v[0] * w[1] - v[1] * w[0])) < 0;
+    });
+    const needsInternalRelax = distorted || invertedStereo || hasDistortedAromaticBonds(projected, message.bonds) ||
       message.relaxInternal && message.atoms.length <= 24 &&
       hasDistortedBondLengths(projected, message.bonds);
     const planarAtoms = needsInternalRelax ?
-      relaxLigandGeometry(message.atoms, message.bonds) : projected;
+      relaxMolecule(message.atoms, message.bonds, { stereo: designated }) : projected;
     const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
     for (const atom of message.atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
       bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
@@ -423,8 +434,8 @@ self.onmessage = event => {
     });
     const { tick } = progressReporter(message.revision);
     let result = environment.length ? refineLigand(planarAtoms, message.bonds, environment, message.targetId,
-      message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick) :
-      { positions: (needsInternalRelax ? planarAtoms : relaxLigandGeometry(planarAtoms, message.bonds))
+      message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick, designated) :
+      { positions: (needsInternalRelax ? planarAtoms : relaxMolecule(planarAtoms, message.bonds, { stereo: designated }))
         .map(atom => [atom.x, atom.y, atom.z]) };
     if (!result && planarAtoms.some((atom, i) =>
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,

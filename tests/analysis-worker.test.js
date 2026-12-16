@@ -418,3 +418,22 @@ test('protein pair optimization reports progress, converges, and then does nothi
   self.onmessage({ data: { revision: 8, type: 'optimizePpi', a: 931, b: 932, followers: [], transforms: again } });
   assert.equal(messages.at(-1).transforms.length, 0);
 });
+
+test('ligand Optimize restores the designated stereoisomer near a protein', () => {
+  const atoms = [[0, 0, 0, 'C'], [0.87, 0.87, 0.87, 'C'], [-0.87, -0.87, 0.87, 'C'], [-0.87, 0.87, -0.87, 'C'],
+    [0.87, -0.87, -0.87, 'N']].map(([x, y, z, element], i) => ({ x, y, z, element, residue: `L${i}` }));
+  const bonds = [[0, 1, 1], [0, 2, 1], [0, 3, 1], [0, 4, 1]];
+  const volume = list => {
+    const [u, v, w] = [1, 2, 3].map(i => [list[i].x - list[0].x, list[i].y - list[0].y, list[i].z - list[0].z]);
+    return u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) + u[2] * (v[0] * w[1] - v[1] * w[0]);
+  };
+  const sign = Math.sign(volume(atoms));
+  send({ type: 'add', group: { id: 951, type: 'protein', atoms: [
+    { x: 6, y: 0, z: 0, element: 'C', residue: 'A1', atomName: 'CA', resName: 'ALA' }] } });
+  const mirrored = atoms.map(atom => ({ ...atom, x: -atom.x }));
+  const reply = send({ type: 'optimizeLigand', id: 952, atoms: mirrored, bonds, targetId: null,
+    stereo: [[0, 1, 2, 3, sign]], transforms: [] }).result;
+  assert.ok(reply, 'inverted centre should be repaired');
+  const out = reply.positions.map(([x, y, z]) => ({ x, y, z }));
+  assert.equal(Math.sign(volume(out)), sign);
+});
