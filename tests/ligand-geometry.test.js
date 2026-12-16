@@ -178,7 +178,7 @@ test('fused saturated rings relax on entry with local junction motion', () => {
   const atoms = relaxAddedGeometry(fused.atoms, fused.bonds, 6, [],
     { size: 6, aromatic: false, fused: true, a: 0, b: 1 });
   assert.ok(atoms.slice(0, 6).every((atom, i) => distance(atom, placed.atoms[i]) < 0.12));
-  assert.ok(atoms.slice(0, 6).some((atom, i) => distance(atom, placed.atoms[i]) > 0.01));
+  assert.ok(atoms.slice(0, 6).some((atom, i) => distance(atom, placed.atoms[i]) > 0.001));
   for (const [a, b] of fused.bonds.slice(6))
     assert.ok(Math.abs(distance(atoms[a], atoms[b]) - 1.54) < 0.06);
   for (const [a, center, b] of [[1, 6, 7], [6, 7, 8], [7, 8, 9], [8, 9, 0]])

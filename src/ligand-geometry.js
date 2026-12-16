@@ -1,4 +1,5 @@
 import { idealBondLength, vdwRadius } from './elements.js';
+import { minimizeLbfgs } from './lbfgs.js';
 const radians = Math.PI / 180;
 const pairKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 const volume = (xyz, a, b, c, d) => {
@@ -16,6 +17,8 @@ export function aromaticCycles(atoms, bonds) {
     if (order >= 2) { doubleCount[a]++; doubleCount[b]++; }
   }
   const found = new Map();
+  // Bond lengths stand in for missing bond orders only when no bond order above 1 is recorded at all.
+  const ordersMissing = !bonds.some(([, , order = 1]) => order >= 2);
   for (let start = 0; start < atoms.length; start++) {
     const walk = (path, doubleBonds) => {
       const last = path.at(-1);
@@ -28,7 +31,7 @@ export function aromaticCycles(atoms, bonds) {
           }).sort((a, b) => a - b);
           // Bond orders may be missing, so a six-ring of short C/N bonds also counts as aromatic.
           // Rings with O or S (dioxane, morpholine) cannot be six-membered aromatics.
-          const shortRing = path.length === 6 && lengths[2] < 1.47 && lengths[0] > 1.2 &&
+          const shortRing = ordersMissing && path.length === 6 && lengths[2] < 1.47 && lengths[0] > 1.2 &&
             path.every(i => atoms[i].element === 'C' || atoms[i].element === 'N');
           if (count < 2 && !shortRing || !shortRing &&
               path.some(i => atoms[i].element === 'C' && !doubleCount[i])) continue;
@@ -251,7 +254,17 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
   const linear = index => multiple[index] >= 2 && degree[index] === 2;
   const bondLength = (a, b, order) => cage.has(a) && cage.has(b) ?
     Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
-    idealBondLength(atoms[a].element, atoms[b].element, order, aromaticEdges.has(pairKey(a, b)));
+    conjugated(a, b, order, idealBondLength(atoms[a].element, atoms[b].element, order, aromaticEdges.has(pairKey(a, b))));
+  // Single bonds next to sp2 or sp centers are shorter than the covalent-radius sum (amide C-N, biaryl, aryl ether).
+  function conjugated(a, b, order, length) {
+    if (order !== 1 || aromaticEdges.has(pairKey(a, b))) return length;
+    const unsaturated = index => sp2.has(index) || linear(index);
+    const first = atoms[a].element, second = atoms[b].element;
+    const hetero = first !== 'C' || second !== 'C';
+    if (hetero) return (first === 'C' && unsaturated(a) || second === 'C' && unsaturated(b)) &&
+      ['N', 'O', 'S'].includes(first === 'C' ? second : first) ? length - 0.08 : length;
+    return unsaturated(a) && unsaturated(b) ? length - 0.07 : unsaturated(a) || unsaturated(b) ? length - 0.03 : length;
+  }
   for (const [a, b, order = 1] of bonds) {
     if (!atoms[a] || !atoms[b] || a === b) continue;
     const ideal = bondLength(a, b, order);
@@ -285,6 +298,13 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     const right = neighbors[b].filter(([index]) => index !== a);
     for (const [i] of left) for (const [j] of right)
       torsions.push({ indices: [a, b, i, j], target: 0, strength: 8 });
+  }
+  // Keep tetrahedral carbons from inverting: a hinge on the signed volume of three of their neighbors.
+  for (let center = 0; center < count; center++) {
+    const attached = neighbors[center];
+    if (atoms[center].element !== 'C' || attached.length < 3 || sp2.has(center) || cage.has(center)) continue;
+    const indices = [center, attached[0][0], attached[1][0], attached[2][0]], keep = volume(original, ...indices);
+    if (Math.abs(keep) > 0.5) torsions.push({ indices, target: 0.7 * keep, strength: 10, keep });
   }
   const mobile = atoms.map((_, i) => i >= fixedCount);
   if (ring?.fused || Number.isInteger(ring?.editedAtom) || ring?.editedAtoms?.length) {
@@ -371,8 +391,10 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
       }
     };
     for (const [a, b, target, strength, oneSided] of terms) addPair(a, b, target, strength, oneSided);
-    for (const { indices: [a, b, c, d], target, strength } of torsions) {
-      const delta = volume(xyz, a, b, c, d) - target;
+    for (const { indices: [a, b, c, d], target, strength, keep } of torsions) {
+      const current = volume(xyz, a, b, c, d);
+      if (keep && current / keep >= 0.7) continue;
+      const delta = current - target;
       energy += strength * delta * delta;
       if (!gradient) continue;
       const ax = xyz[3 * b] - xyz[3 * a], ay = xyz[3 * b + 1] - xyz[3 * a + 1], az = xyz[3 * b + 2] - xyz[3 * a + 2];
@@ -413,32 +435,10 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     }
     return energy;
   }
-  const gradient = new Float64Array(coords.length);
-  let energy = evaluate(coords, gradient);
-  for (let iteration = 0; iteration < maxIterations; iteration++) {
-    let force = 0;
-    for (const atom of moving) for (let axis = 0; axis < 3; axis++)
-      force = Math.max(force, Math.abs(gradient[3 * atom + axis]));
-    if (force < 1e-3) break;
-    let step = Math.min(0.08, 0.16 / force), accepted = false;
-    for (let attempt = 0; attempt < 9; attempt++, step *= 0.5) {
-      const trial = coords.slice();
-      for (const atom of moving) for (let axis = 0; axis < 3; axis++)
-        trial[3 * atom + axis] -= step * gradient[3 * atom + axis];
-      const next = evaluate(trial);
-      if (next < energy - 1e-8) {
-        coords.set(trial);
-        energy = next;
-        accepted = true;
-        break;
-      }
-    }
-    if (!accepted) break;
-    gradient.fill(0);
-    evaluate(coords, gradient);
-  }
-  return planarizeSp2Geometry(atoms.map((atom, i) => !mobile[i] ? atom :
-    { ...atom, x: coords[3 * i], y: coords[3 * i + 1], z: coords[3 * i + 2] }), bonds);
+  minimizeLbfgs(coords, (xyz, gradient) => evaluate(xyz, gradient), { iterations: maxIterations, maxStep: 0.3 });
+  const final = atoms.map((atom, i) => !mobile[i] ? atom :
+    { ...atom, x: coords[3 * i], y: coords[3 * i + 1], z: coords[3 * i + 2] });
+  return planarizeSp2Geometry(final, bonds);
 }
 
 export function relaxLigandGeometry(atoms, bonds) {
