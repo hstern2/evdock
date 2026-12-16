@@ -19,6 +19,7 @@ const atomTools = ['C', 'N', 'O', 'S', 'F', 'CL', 'BR', 'P', 'I'];
 const ringLabels = { phenyl: 'Phenyl', cyclopentyl: 'Cyclopentane', cyclohexyl: 'Cyclohexane',
   pyridine: 'Pyridine', pyrimidine: 'Pyrimidine', imidazole: 'Imidazole', furan: 'Furan',
   thiophene: 'Thiophene', piperidine: 'Piperidine', morpholine: 'Morpholine' };
+const optimizeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 10.5-10.5"/><path d="m13 8 3 3"/><path d="M18 3v4M16 5h4M20 12v3M18.5 13.5h3M8 3v3M6.5 4.5h3"/></svg>';
 const contactLegend = Object.entries(contactStyles).map(([kind, style]) => {
   const marks = style.parts.map(([from, to]) =>
     `<line x1="${2 + 32 * from}" x2="${2 + 32 * to}" y1="6" y2="6"/>`).join('');
@@ -1673,7 +1674,7 @@ function refreshLigandRows(pairs = displayedPairs) {
     const clashes = related.reduce((total, pair) => total + pair.clashes, 0);
     group.ligandValues.textContent = `${markText(contacts, 'contact')} · ${markText(clashes, 'clash')}`;
     const busy = optimizationPending && optimizingKey === `ligand:${group.id}`;
-    group.optimizeButton.textContent = busy ? 'Optimizing…' : 'Optimize';
+    group.optimizeButton.setAttribute('aria-busy', String(busy));
     group.optimizeButton.classList.toggle('busy', busy);
     if (busy) group.optimizeButton.style.setProperty('--progress', `${Math.round(100 * optimizeProgress)}%`);
     group.optimizeButton.dataset.tooltip = visible.length > 1 ?
@@ -1718,12 +1719,14 @@ function renderInterfaces(pairs) {
     header.className = 'interface-head';
     const button = document.createElement('button');
     button.className = 'pair-optimize';
+    button.innerHTML = optimizeIcon;
+    button.setAttribute('aria-label', 'Optimize');
     const pairKey = `${pair.a}|${pair.b}`;
     const busy = optimizationPending && optimizingKey === pairKey;
-    button.textContent = busy ? 'Optimizing…' : 'Optimize';
+    button.setAttribute('aria-busy', String(busy));
     button.classList.toggle('busy', busy);
     if (busy) button.style.setProperty('--progress', `${Math.round(100 * optimizeProgress)}%`);
-    button.title = 'Optimize · Refine protein pair contacts and clashes';
+    button.title = 'Optimize · Refine the rigid-body pose of this protein pair';
     button.disabled = optimizationPending || !!gesture || loadCount > 0 || renderedRevision !== analysisRevision;
     button.addEventListener('click', () => startPairOptimization(pair, a, b));
     header.append(title, button);
@@ -2056,6 +2059,8 @@ function renderGroups() {
       values.title = 'All typed contacts are drawn; dense clashes show representative X marks';
       const button = document.createElement('button');
       button.className = 'pair-optimize';
+      button.innerHTML = optimizeIcon;
+      button.setAttribute('aria-label', 'Optimize');
       button.dataset.tooltip = 'Optimize ligand';
       button.addEventListener('click', () => startLigandOptimization(group));
       details.append(values, button);

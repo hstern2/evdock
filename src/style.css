@@ -100,7 +100,8 @@ button:disabled:hover { background: white; }
 .interface.hovered { background: #e5f6fa; box-shadow: inset 3px 0 #43b5cc; }
 .interface-head { display: flex; align-items: start; gap: 6px; }
 .interface-head strong { flex: 1; min-width: 0; }
-.pair-optimize { flex: none; padding: 2px 6px; font-size: 11px; }
+.pair-optimize { flex: none; padding: 3px 7px; line-height: 0; }
+.pair-optimize svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .pair-optimize.busy, .pair-optimize.busy:hover { opacity: 1; color: #25445c; background: linear-gradient(90deg, #a9d8e8 var(--progress, 0%), #eef5f9 var(--progress, 0%)); transition: background .08s linear; }
 .interface strong { color: #28455a; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .interface span { color: #536d7e; }
