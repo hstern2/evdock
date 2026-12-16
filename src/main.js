@@ -312,6 +312,7 @@ const scoreInFlight = { fast: false, full: false };
 const scorePending = { fast: null, full: null };
 let groupId = 0;
 let optimizationPending = false;
+let optimizeProgress = 0;
 let ligandOptimization = null;
 let editGroup = null;
 let drawMode = false;
@@ -1715,7 +1716,10 @@ function renderInterfaces(pairs) {
     const button = document.createElement('button');
     button.className = 'pair-optimize';
     const pairKey = `${pair.a}|${pair.b}`;
-    button.textContent = optimizationPending && optimizingKey === pairKey ? 'Optimizing…' : 'Optimize';
+    const busy = optimizationPending && optimizingKey === pairKey;
+    button.textContent = busy ? 'Optimizing…' : 'Optimize';
+    button.classList.toggle('busy', busy);
+    if (busy) button.style.setProperty('--progress', `${Math.round(100 * optimizeProgress)}%`);
     button.title = 'Optimize · Refine protein pair contacts and clashes';
     button.disabled = optimizationPending || !!gesture || loadCount > 0 || renderedRevision !== analysisRevision;
     button.addEventListener('click', () => startPairOptimization(pair, a, b));
@@ -1856,6 +1860,10 @@ function handleAnalysisMessage(event) {
       ligandOptimization.changes.push({ group, before, after: atomSnapshot(group) });
     }
     nextLigandOptimization();
+  }
+  if (data.type === 'optimizePpiProgress') {
+    if (optimizationPending && optimizingKey && data.revision === analysisRevision) setOptimizeProgress(data.fraction);
+    return;
   }
   if (data.type === 'optimizePpi') {
     if (!optimizationPending || gesture) return;
@@ -3158,7 +3166,13 @@ function followerLigands(protein) {
   })()).map(group => group.id);
 }
 let scoresWereCurrent = true;
+// Shows the optimization's progress as a fill behind the active Optimize button.
+function setOptimizeProgress(fraction) {
+  optimizeProgress = fraction;
+  document.querySelector('.pair-optimize.busy')?.style.setProperty('--progress', `${Math.round(100 * fraction)}%`);
+}
 function beginOptimization(key) {
+  optimizeProgress = 0;
   stopSelection();
   optimizationPending = true;
   optimizingKey = key;

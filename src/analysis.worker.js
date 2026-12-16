@@ -12,6 +12,8 @@ const frameCache = new Map();
 let pairCache = new Map();
 const positive = new Set(['ARG', 'LYS', 'HIS']);
 const negative = new Set(['ASP', 'GLU']);
+// Longest a protein pair optimization runs before it returns its best pose so far.
+const ppiTimeLimit = 1200;
 const contactRank = { clash: 100, metal: 90, salt: 80, piStack: 70, cationPi: 65, hbond: 60, hydrophobic: 40, polar: 20 };
 // PRODIGY residue classes and NACCESS reference areas (haddocking/prodigy, Apache-2.0).
 const icClass = { ALA: 'A', CYS: 'A', GLU: 'C', ASP: 'C', GLY: 'A', PHE: 'A', ILE: 'A', HIS: 'C', LYS: 'C', MET: 'A', LEU: 'A', ASN: 'P', GLN: 'P', PRO: 'A', SER: 'P', ARG: 'C', THR: 'P', TRP: 'A', VAL: 'A', TYR: 'A' };
@@ -529,10 +531,19 @@ self.onmessage = event => {
     let result = null, currentMoving = moving, currentFollowers = followers;
     const accumulated = new Matrix4();
     let before = null;
-    const deadline = performance.now() + 250;
-    for (let pass = 0; pass < 4 && (!pass || performance.now() < deadline); pass++) {
-      const step = optimizePpi(fixed, currentMoving, currentFollowers, obstacles, deadline);
-      if (!step) break;
+    // Keep refining until a pass finds nothing better (a local minimum) or the time limit; progress goes to the UI.
+    const started = performance.now(), deadline = started + ppiTimeLimit;
+    let lastReport = 0, converged = false;
+    const tick = () => {
+      const now = performance.now();
+      if (now - lastReport < 40) return;
+      lastReport = now;
+      self.postMessage({ type: 'optimizePpiProgress', revision: message.revision,
+        fraction: Math.min(0.95, (now - started) / ppiTimeLimit) });
+    };
+    for (let pass = 0; pass < 8 && (!pass || performance.now() < deadline); pass++) {
+      const step = optimizePpi(fixed, currentMoving, currentFollowers, obstacles, deadline, tick);
+      if (!step) { converged = performance.now() < deadline; break; }
       if (!before) before = step.before;
       result = step;
       const [x, y, z] = step.rotation;
@@ -563,6 +574,6 @@ self.onmessage = event => {
         transforms.push({ id, state: { position: position.toArray(), rotation: rotation.toArray() } });
       }
     }
-    self.postMessage({ type: 'optimizePpi', revision: message.revision, transforms, before, after: result?.after });
+    self.postMessage({ type: 'optimizePpi', revision: message.revision, transforms, before, after: result?.after, converged });
   }
 };

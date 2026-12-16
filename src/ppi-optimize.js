@@ -59,8 +59,9 @@ function fixedTable(atoms, target, lo, dims) {
   return table;
 }
 
-// `deadline` is a performance.now() time after which the search keeps its best pose so far.
-export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadline = Infinity) {
+// `deadline` is a performance.now() time after which the search keeps its best pose so far; `tick` is called
+// between search steps so a caller can report progress.
+export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadline = Infinity, tick = null) {
   if (!fixed.length || !moving.length) return null;
   const center = [0, 0, 0];
   for (const atom of moving) for (let axis = 0; axis < 3; axis++) center[axis] += atom[['x', 'y', 'z'][axis]] / moving.length;
@@ -191,6 +192,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadl
   // move to the best accepted trial. `allowed` filters before scoring; `accept(score, current)` after it.
   function climb(levels, iterations, { accept, allowed = () => true, full = false, stop = () => false }) {
     for (const [distance, angle] of levels) for (let iteration = 0; iteration < iterations && !stop() && performance.now() < deadline; iteration++) {
+      tick?.();
       let next = null, nextScore = bestScore;
       for (const [property, step] of [['translation', distance], ['rotation', angle]])
         for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
@@ -219,6 +221,7 @@ export function optimizePpi(fixed, moving, followers = [], obstacles = [], deadl
     let g = scaled(state.gradient);
     const history = [];
     for (let iteration = 0; iteration < iterations && performance.now() < deadline; iteration++) {
+      tick?.();
       if (Math.max(...g.map(Math.abs)) < 0.02) break;
       const direction = g.slice(), coefficients = [];
       for (let i = history.length - 1; i >= 0; i--) {

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { standaloneRing, fuseRing } from '../src/ligand-fragments.js';
 import { planarizeSp2Geometry, relaxAddedGeometry } from '../src/ligand-geometry.js';
 import { addAtomPosition, closeRingGeometry } from '../src/ligand-edit.js';
-import { Matrix4 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 
 const messages = [];
 globalThis.self = { postMessage: message => messages.push(message) };
@@ -387,4 +387,34 @@ test('polar Ser-Cys contact beats a farther CB-CB contact; disulfides are not cl
   const bonded = pair([atom(0, 'S', 'A1', 'SG', 'CYS')], [atom(2.05, 'S', 'B1', 'SG', 'CYS')]);
   assert.equal(bonded.clashes, 0);
   assert.equal(bonded.contacts, 0);
+});
+
+test('protein pair optimization reports progress, converges, and then does nothing', () => {
+  const slab = (z, prefix) => Array.from({ length: 150 }, (_, i) =>
+    ({ x: (i % 15) * 3.8, y: Math.floor(i / 15) * 3.8, z, element: 'C', residue: `${prefix}${i}`, atomName: 'CA', resName: 'ALA' }));
+  send({ type: 'add', fastOnly: true, group: { id: 931, type: 'protein', atoms: slab(0, 'A') } });
+  send({ type: 'add', fastOnly: true, group: { id: 932, type: 'protein', atoms: slab(2.6, 'B') } });
+  const identity = new Matrix4();
+  const transforms = [931, 932].map(id => ({ id, matrix: identity.toArray(), rotation: [0, 0, 0, 1] }));
+  const run = () => {
+    messages.length = 0;
+    self.onmessage({ data: { revision: 7, type: 'optimizePpi', a: 931, b: 932, followers: [], transforms } });
+    return [...messages];
+  };
+  const first = run();
+  const done = first.at(-1);
+  assert.equal(done.type, 'optimizePpi');
+  assert.equal(done.converged, true);
+  assert.ok(done.transforms.length > 0);
+  for (const message of first.filter(item => item.type === 'optimizePpiProgress'))
+    assert.ok(message.fraction >= 0 && message.fraction <= 0.95 && message.revision === 7);
+  // Applying the result and optimizing again finds nothing more to do.
+  const [moved] = done.transforms;
+  const again = [931, 932].map(id => id === 932 ?
+    { id, matrix: new Matrix4().compose(new Vector3(...moved.state.position),
+      new Quaternion(...moved.state.rotation), new Vector3(1, 1, 1)).toArray(), rotation: moved.state.rotation } :
+    { id, matrix: identity.toArray(), rotation: [0, 0, 0, 1] });
+  messages.length = 0;
+  self.onmessage({ data: { revision: 8, type: 'optimizePpi', a: 931, b: 932, followers: [], transforms: again } });
+  assert.equal(messages.at(-1).transforms.length, 0);
 });
