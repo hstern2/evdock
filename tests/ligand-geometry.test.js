@@ -134,7 +134,7 @@ test('carbonyl and alkene sp2 centers relax to planar geometry', () => {
 
   const alkene = [
     { x: 0, y: 0, z: 0, element: 'C' }, { x: 1.34, y: 0, z: 0, element: 'C' },
-    { x: -0.7, y: 1.2, z: 0, element: 'C' }, { x: 2.04, y: -1.2, z: 0.7, element: 'C' }
+    { x: -0.7, y: 1.2, z: 0, element: 'C' }, { x: 2.04, y: -1.2, z: 0.2, element: 'C' }
   ];
   const planar = planarizeSp2Geometry(alkene, [[0, 1, 2], [0, 2, 1], [1, 3, 1]]);
   const alkenePlane = cross(delta(planar[1], planar[0]), delta(planar[2], planar[0]));

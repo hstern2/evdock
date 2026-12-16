@@ -130,7 +130,8 @@ export function sp2Centers(atoms, bonds, cycles = aromaticCycles(atoms, bonds)) 
   return centers;
 }
 
-export function planarizeSp2Geometry(atoms, bonds) {
+// `maxOffset` is the largest out-of-plane distance it will correct; larger offsets are distortion for the relaxer.
+export function planarizeSp2Geometry(atoms, bonds, maxOffset = 0.25) {
   const cage = curvedCageAtoms(atoms, bonds);
   const cycles = aromaticCycles(atoms, bonds).filter(cycle => !cycle.every(i => cage.has(i)));
   const sp2 = sp2Centers(atoms, bonds, cycles);
@@ -153,8 +154,10 @@ export function planarizeSp2Geometry(atoms, bonds) {
     const vx = r.x - p.x, vy = r.y - p.y, vz = r.z - p.z;
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const length2 = nx * nx + ny * ny + nz * nz;
-    if (length2 < 1e-8) return;
+    // Nearly collinear atoms define no usable plane, and a large offset is distortion for the relaxer, not non-planarity.
+    if (length2 < 0.04 * (ux * ux + uy * uy + uz * uz) * (vx * vx + vy * vy + vz * vz)) return;
     const depth = ((target.x - p.x) * nx + (target.y - p.y) * ny + (target.z - p.z) * nz) / length2;
+    if (Math.abs(depth) * Math.sqrt(length2) > maxOffset) return;
     target.x -= depth * nx; target.y -= depth * ny; target.z -= depth * nz;
     const projectedLength = Math.hypot(target.x - bonded.x, target.y - bonded.y, target.z - bonded.z);
     if (projectedLength > 1e-8) {

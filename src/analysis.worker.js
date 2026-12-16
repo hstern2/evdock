@@ -399,14 +399,15 @@ self.onmessage = event => {
   }
   if (message.type === 'optimizeLigand') {
     const projected = planarizeSp2Geometry(message.atoms, message.bonds);
-    const distorted = projected.some((atom, i) =>
+    // A looser pass only detects strongly non-planar input; its result is not used as geometry.
+    const distorted = planarizeSp2Geometry(message.atoms, message.bonds, 1).some((atom, i) =>
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
         atom.z - message.atoms[i].z) > 0.05);
     const needsInternalRelax = distorted || hasDistortedAromaticBonds(projected, message.bonds) ||
       message.relaxInternal && message.atoms.length <= 24 &&
       hasDistortedBondLengths(projected, message.bonds);
     const planarAtoms = needsInternalRelax ?
-      relaxLigandGeometry(projected, message.bonds) : projected;
+      relaxLigandGeometry(message.atoms, message.bonds) : projected;
     const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
     for (const atom of message.atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
       bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
@@ -429,12 +430,6 @@ self.onmessage = event => {
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
         atom.z - message.atoms[i].z) > 0.01))
       result = { positions: planarAtoms.map(atom => [atom.x, atom.y, atom.z]) };
-    // Flatten sp2 centers in the final pose so optimizing the result again finds nothing left to do.
-    if (result?.positions) {
-      const flat = planarizeSp2Geometry(result.positions.map((point, i) =>
-        ({ ...message.atoms[i], x: point[0], y: point[1], z: point[2] })), message.bonds);
-      result = { ...result, positions: flat.map(atom => [atom.x, atom.y, atom.z]) };
-    }
     if (result?.positions?.every((point, i) =>
       Math.hypot(point[0] - message.atoms[i].x, point[1] - message.atoms[i].y,
         point[2] - message.atoms[i].z) < 0.01)) result = null;
