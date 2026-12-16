@@ -210,6 +210,9 @@ export function planarizeSp2Geometry(atoms, bonds) {
   return result;
 }
 
+// Angle between two substituents of a tetrahedral S or P: wide between two double-bonded oxygens.
+const sulfonylAngle = (first, second) => first === 2 && second === 2 ? 119 : first === 2 || second === 2 ? 108 : 107;
+
 export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], ring = null, maxIterations = 180) {
   if (!atoms?.length || fixedCount >= atoms.length &&
       !Number.isInteger(ring?.editedAtom) && !ring?.editedAtoms?.length) return atoms;
@@ -256,9 +259,13 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
     Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
     conjugated(a, b, order, idealBondLength(atoms[a].element, atoms[b].element, order, aromaticEdges.has(pairKey(a, b))));
   // Single bonds next to sp2 or sp centers are shorter than the covalent-radius sum (amide C-N, biaryl, aryl ether).
+  const unsaturated = index => sp2.has(index) || linear(index);
+  // Typical lengths where the covalent-radius sum is off by more than 0.04 Å.
+  const knownLengths = { 'O-S-2': 1.45, 'O-P-2': 1.48, 'N-S-1': 1.65, 'C-CL-1': 1.74, 'BR-C-1': 1.90, 'C-I-1': 2.10 };
   function conjugated(a, b, order, length) {
+    const known = knownLengths[`${[atoms[a].element, atoms[b].element].sort().join('-')}-${order}`];
+    if (known) return known;
     if (order !== 1 || aromaticEdges.has(pairKey(a, b))) return length;
-    const unsaturated = index => sp2.has(index) || linear(index);
     const first = atoms[a].element, second = atoms[b].element;
     const hetero = first !== 'C' || second !== 'C';
     if (hetero) return (first === 'C' && unsaturated(a) || second === 'C' && unsaturated(b)) &&
@@ -336,7 +343,11 @@ export function relaxAddedGeometry(atoms, bonds, fixedCount, environment = [], r
         (linear(center) ? 180 :
         sp2.has(center) ? attached.length === 3 && aromaticOpenings.has(center) ?
           (360 - aromaticOpenings.get(center)) / 2 : 120 :
-        element === 'O' ? 104.5 : element === 'N' ? 107 : element === 'S' && attached.length <= 2 ? 100 : 109.5);
+        ['S', 'P'].includes(element) && attached.length > 2 ? sulfonylAngle(firstOrder, secondOrder) :
+        element === 'O' ? (unsaturated(a) || unsaturated(b) ? 117 : 111) :
+        element === 'N' ? (attached.length === 2 && (unsaturated(a) || unsaturated(b)) ? 120 :
+          attached.length === 2 ? 109.5 : 110) :
+        element === 'S' && attached.length <= 2 ? 100 : 109.5);
       const target = cage.has(center) && cage.has(a) && cage.has(b) ?
         Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) :
         Math.sqrt(first ** 2 + second ** 2 - 2 * first * second * Math.cos(angle * radians));
