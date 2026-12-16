@@ -1672,7 +1672,10 @@ function refreshLigandRows(pairs = displayedPairs) {
     const contacts = related.reduce((total, pair) => total + pair.contacts, 0);
     const clashes = related.reduce((total, pair) => total + pair.clashes, 0);
     group.ligandValues.textContent = `${markText(contacts, 'contact')} · ${markText(clashes, 'clash')}`;
-    group.optimizeButton.textContent = optimizationPending && optimizingKey === `ligand:${group.id}` ? 'Optimizing…' : 'Optimize';
+    const busy = optimizationPending && optimizingKey === `ligand:${group.id}`;
+    group.optimizeButton.textContent = busy ? 'Optimizing…' : 'Optimize';
+    group.optimizeButton.classList.toggle('busy', busy);
+    if (busy) group.optimizeButton.style.setProperty('--progress', `${Math.round(100 * optimizeProgress)}%`);
     group.optimizeButton.dataset.tooltip = visible.length > 1 ?
       'Optimize · Refine ligand pose against visible objects' : 'Optimize · Relax ligand geometry';
     group.optimizeButton.disabled = group.hidden || optimizationPending || !!gesture || loadCount > 0;
@@ -1861,8 +1864,9 @@ function handleAnalysisMessage(event) {
     }
     nextLigandOptimization();
   }
-  if (data.type === 'optimizePpiProgress') {
-    if (optimizationPending && optimizingKey && data.revision === analysisRevision) setOptimizeProgress(data.fraction);
+  if (data.type === 'optimizeProgress') {
+    if (optimizationPending && optimizingKey && data.revision === analysisRevision)
+      setOptimizeProgress(data.fraction);
     return;
   }
   if (data.type === 'optimizePpi') {

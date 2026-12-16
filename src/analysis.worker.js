@@ -12,8 +12,20 @@ const frameCache = new Map();
 let pairCache = new Map();
 const positive = new Set(['ARG', 'LYS', 'HIS']);
 const negative = new Set(['ASP', 'GLU']);
-// Longest a protein pair optimization runs before it returns its best pose so far.
-const ppiTimeLimit = 1200;
+// Longest any Optimize runs before it returns its best result so far.
+const optimizeTimeLimit = 1200;
+// Returns a throttled function that tells the UI how far along an Optimize is, by time used against the limit.
+function progressReporter(revision) {
+  const started = performance.now();
+  let last = 0;
+  const tick = () => {
+    const now = performance.now();
+    if (now - last < 40) return;
+    last = now;
+    self.postMessage({ type: 'optimizeProgress', revision, fraction: Math.min(0.95, (now - started) / optimizeTimeLimit) });
+  };
+  return { started, deadline: started + optimizeTimeLimit, tick };
+}
 const contactRank = { clash: 100, metal: 90, salt: 80, piStack: 70, cationPi: 65, hbond: 60, hydrophobic: 40, polar: 20 };
 // PRODIGY residue classes and NACCESS reference areas (haddocking/prodigy, Apache-2.0).
 const icClass = { ALA: 'A', CYS: 'A', GLU: 'C', ASP: 'C', GLY: 'A', PHE: 'A', ILE: 'A', HIS: 'C', LYS: 'C', MET: 'A', LEU: 'A', ASN: 'P', GLN: 'P', PRO: 'A', SER: 'P', ARG: 'C', THR: 'P', TRP: 'A', VAL: 'A', TYR: 'A' };
@@ -408,8 +420,9 @@ self.onmessage = event => {
           atom.z >= bounds[2][0] && atom.z <= bounds[2][1])
         .map(atom => ({ ...atom, groupId: item.id, groupType: group.type })) : [];
     });
+    const { tick } = progressReporter(message.revision);
     let result = environment.length ? refineLigand(planarAtoms, message.bonds, environment, message.targetId,
-      message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type) :
+      message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick) :
       { positions: (needsInternalRelax ? planarAtoms : relaxLigandGeometry(planarAtoms, message.bonds))
         .map(atom => [atom.x, atom.y, atom.z]) };
     if (!result && planarAtoms.some((atom, i) =>
@@ -532,15 +545,8 @@ self.onmessage = event => {
     const accumulated = new Matrix4();
     let before = null;
     // Keep refining until a pass finds nothing better (a local minimum) or the time limit; progress goes to the UI.
-    const started = performance.now(), deadline = started + ppiTimeLimit;
-    let lastReport = 0, converged = false;
-    const tick = () => {
-      const now = performance.now();
-      if (now - lastReport < 40) return;
-      lastReport = now;
-      self.postMessage({ type: 'optimizePpiProgress', revision: message.revision,
-        fraction: Math.min(0.95, (now - started) / ppiTimeLimit) });
-    };
+    const { deadline, tick } = progressReporter(message.revision);
+    let converged = false;
     for (let pass = 0; pass < 8 && (!pass || performance.now() < deadline); pass++) {
       const step = optimizePpi(fixed, currentMoving, currentFollowers, obstacles, deadline, tick);
       if (!step) { converged = performance.now() < deadline; break; }

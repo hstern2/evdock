@@ -81,7 +81,7 @@ function signedVolume(xyz, center, a, b, c) {
   return ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
 }
 
-export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein') {
+export function optimizeLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', tick = null) {
   if (!atoms.length || !environment.length) return null;
   const ligandOnly = targetType === 'ligand' || targetType === 'mixed' &&
     environment.every(atom => atom.groupType === 'ligand');
@@ -185,6 +185,7 @@ export function optimizeLigand(atoms, bonds, environment, targetId = null, targe
   const history = [];
   function minimize(iterations = 64) {
     for (let iteration = 0; iteration < iterations; iteration++) {
+      tick?.();
       if (Math.max(...state.gradient.map(Math.abs)) < 1e-3) break;
       const direction = state.gradient.slice(), coefficients = [];
       for (let i = history.length - 1; i >= 0; i--) {
@@ -319,15 +320,15 @@ function interfaceContacts(atoms, environment, targetId, targetType) {
   return atomPairs + residues.size;
 }
 
-// `budget` is the milliseconds after which no further passes start.
-export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', budget = 250) {
+// `budget` is the milliseconds after which no further passes start; `tick` is called between search steps.
+export function refineLigand(atoms, bonds, environment, targetId = null, targetType = 'protein', budget = 250, tick = null) {
   const target = environment.filter(atom => targetId === null || atom.groupId === targetId);
   let current = atoms, best = null, contacts = interfaceContacts(atoms, target, targetId, targetType);
   let clashes = Infinity;
   const deadline = performance.now() + budget;
   for (let pass = 0; pass < 24; pass++) {
     if (pass && performance.now() >= deadline) break;
-    const step = optimizeLigand(current, bonds, environment, targetId, targetType);
+    const step = optimizeLigand(current, bonds, environment, targetId, targetType, tick);
     if (!step) break;
     if (pass === 0) clashes = step.before;
     const candidate = current.map((atom, i) => ({ ...atom,
