@@ -437,3 +437,38 @@ test('ligand Optimize restores the designated stereoisomer near a protein', () =
   const out = reply.positions.map(([x, y, z]) => ({ x, y, z }));
   assert.equal(Math.sign(volume(out)), sign);
 });
+
+test('geometry-only Optimize of a noisy drug-like SDF settles in one click', () => {
+  const lines = readFileSync(new URL('./fixtures/noisy-tadalafil.sdf', import.meta.url), 'utf8').split('\n');
+  const count = +lines[3].slice(0, 3), bondCount = +lines[3].slice(3, 6);
+  let atoms = Array.from({ length: count }, (_, i) => { const line = lines[4 + i]; return {
+    x: +line.slice(0, 10), y: +line.slice(10, 20), z: +line.slice(20, 30),
+    element: line.slice(31, 34).trim().toUpperCase(), residue: `L${i}` }; });
+  const bonds = Array.from({ length: bondCount }, (_, i) => { const line = lines[4 + count + i];
+    return [+line.slice(0, 3) - 1, +line.slice(3, 6) - 1, +line.slice(6, 9)]; });
+  const first = send({ type: 'optimizeLigand', id: 960, atoms, bonds, targetId: null, relaxInternal: true }).result;
+  assert.ok(first, 'noisy input should change');
+  atoms = atoms.map((atom, i) => ({ ...atom, x: first.positions[i][0], y: first.positions[i][1], z: first.positions[i][2] }));
+  assert.equal(send({ type: 'optimizeLigand', id: 960, atoms, bonds, targetId: null, relaxInternal: true }).result, null);
+});
+
+test('ligand Optimize repairs a distorted fullerene cage, in vacuum and next to a protein', () => {
+  const { atoms, bonds, environment } = JSON.parse(readFileSync(new URL('./fixtures/5hkn-60c.json', import.meta.url)));
+  let seed = 7;
+  const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 2 ** 32);
+  const gaussian = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
+  const noisy = atoms.map(atom => ({ ...atom, x: atom.x + 0.1 * gaussian(), y: atom.y + 0.1 * gaussian(), z: atom.z + 0.1 * gaussian() }));
+  send({ type: 'add', fastOnly: true, group: { id: 985, type: 'protein', atoms: environment } });
+  for (const targetId of [null, 985]) {
+    const result = send({ type: 'optimizeLigand', id: 986, atoms: noisy, bonds, targetId,
+      transforms: [{ id: 985, matrix: new Matrix4().toArray() }] }).result;
+    assert.ok(result, 'distorted cage should change');
+    const lengths = bonds.map(([a, b]) => distance(result.positions[a], result.positions[b]));
+    assert.ok(Math.min(...lengths) > 1.33 && Math.max(...lengths) < 1.50,
+      `bonds ${Math.min(...lengths).toFixed(3)}–${Math.max(...lengths).toFixed(3)}`);
+    const centre = [0, 1, 2].map(axis => result.positions.reduce((sum, point) => sum + point[axis], 0) / result.positions.length);
+    const radii = result.positions.map(point => distance(point, centre));
+    const mean = radii.reduce((a, b) => a + b) / radii.length;
+    assert.ok(Math.max(...radii.map(r => Math.abs(r - mean))) < 0.12, 'cage should be round again');
+  }
+});

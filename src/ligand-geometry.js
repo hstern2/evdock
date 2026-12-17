@@ -10,12 +10,29 @@ const volume = (xyz, a, b, c, d) => {
 };
 
 export function aromaticCycles(atoms, bonds) {
-  const graph = atoms.map(() => []), doubleCount = atoms.map(() => 0);
+  const graph = atoms.map(() => []), doubleCount = atoms.map(() => 0), piCount = atoms.map(() => 0);
   for (const [a, b, order = 1] of bonds) {
     if (!graph[a] || !graph[b] || a === b) continue;
     graph[a].push([b, order]); graph[b].push([a, order]);
-    if (order >= 2) { doubleCount[a]++; doubleCount[b]++; }
+    if (order >= 2) {
+      doubleCount[a]++; doubleCount[b]++;
+      // Double bonds to carbon or nitrogen keep a ring atom in the π system (C=O does not).
+      if (['C', 'N'].includes(atoms[b].element)) piCount[a]++;
+      if (['C', 'N'].includes(atoms[a].element)) piCount[b]++;
+    }
   }
+  // Hückel count as RDKit does it: a ring is aromatic with 6 π electrons. Atoms with a double bond to C or N give 1,
+  // a carbonyl carbon 0, and a lone-pair donor (pyrrole N, furan O, thiophene S) 2; anything else rules it out.
+  const contribution = i => {
+    if (doubleCount[i]) return piCount[i] ? 1 : atoms[i].element === 'C' ? 0 : null;
+    const { element } = atoms[i];
+    return element === 'N' && graph[i].length >= 2 || ['O', 'S'].includes(element) && graph[i].length === 2 ? 2 : null;
+  };
+  const aromaticElectrons = path => {
+    let total = 0;
+    for (const i of path) { const value = contribution(i); if (value === null) return 0; total += value; }
+    return total;
+  };
   const found = new Map();
   // Bond lengths stand in for missing bond orders only when no bond order above 1 is recorded at all.
   const ordersMissing = !bonds.some(([, , order = 1]) => order >= 2);
@@ -33,8 +50,8 @@ export function aromaticCycles(atoms, bonds) {
           // Rings with O or S (dioxane, morpholine) cannot be six-membered aromatics.
           const shortRing = ordersMissing && path.length === 6 && lengths[2] < 1.47 && lengths[0] > 1.2 &&
             path.every(i => atoms[i].element === 'C' || atoms[i].element === 'N');
-          if (count < 2 && !shortRing || !shortRing &&
-              path.some(i => atoms[i].element === 'C' && !doubleCount[i])) continue;
+          if (ordersMissing ? count < 2 && !shortRing || !shortRing &&
+              path.some(i => atoms[i].element === 'C' && !doubleCount[i]) : aromaticElectrons(path) !== 6) continue;
           const key = [...path].sort((a, b) => a - b).join(':');
           if (!found.has(key)) found.set(key, path);
         } else if (next > start && path.length < 6 && !path.includes(next))
@@ -72,7 +89,7 @@ export function curvedCageAtoms(atoms, bonds) {
   return cage;
 }
 
-export function hasDistortedAromaticBonds(atoms, bonds, tolerance = 0.04) {
+export function hasDistortedAromaticBonds(atoms, bonds, tolerance = 0.06) {
   const cage = curvedCageAtoms(atoms, bonds);
   const edges = new Set(aromaticCycles(atoms, bonds).flatMap(cycle => cycle.map((index, i) =>
     pairKey(index, cycle[(i + 1) % cycle.length]))));

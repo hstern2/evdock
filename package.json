@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --test"
+    "test": "node --test",
+    "smoke": "node tests/browser/smoke.mjs"
   },
   "dependencies": {
     "ngl": "^2.4.0",
     "three": "^0.158.0"
   },
   "devDependencies": {
+    "playwright-core": "1.48",
     "vite": "^6.0.0"
   }
 }

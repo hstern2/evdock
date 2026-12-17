@@ -5,7 +5,7 @@ import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
 import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
-import { relaxMolecule } from './ligand-forcefield.js';
+import { cageDistortion, relaxMolecule } from './ligand-forcefield.js';
 import { coordinatesMetal, vdwRadius as radius } from './elements.js';
 
 const groups = new Map();
@@ -414,7 +414,7 @@ self.onmessage = event => {
       return sign * (u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) +
         u[2] * (v[0] * w[1] - v[1] * w[0])) < 0;
     });
-    const needsInternalRelax = distorted || invertedStereo || hasDistortedAromaticBonds(projected, message.bonds) ||
+    const needsInternalRelax = distorted || invertedStereo || cageDistortion(message.atoms, message.bonds) > 0.2 || hasDistortedAromaticBonds(projected, message.bonds) ||
       message.relaxInternal && message.atoms.length <= 24 &&
       hasDistortedBondLengths(projected, message.bonds);
     const planarAtoms = needsInternalRelax ?
@@ -435,7 +435,7 @@ self.onmessage = event => {
     const { tick } = progressReporter(message.revision);
     let result = environment.length ? refineLigand(planarAtoms, message.bonds, environment, message.targetId,
       message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick, designated) :
-      { positions: (needsInternalRelax ? planarAtoms : relaxMolecule(planarAtoms, message.bonds, { stereo: designated }))
+      { positions: (needsInternalRelax ? planarAtoms : relaxMolecule(message.atoms, message.bonds, { stereo: designated }))
         .map(atom => [atom.x, atom.y, atom.z]) };
     if (!result && planarAtoms.some((atom, i) =>
       Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,

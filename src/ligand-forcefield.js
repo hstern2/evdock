@@ -6,7 +6,7 @@ import { valenceFor, vdwRadius, idealBondLength } from './elements.js';
 import { aromaticCycles, curvedCageAtoms, sp2Centers } from './ligand-geometry.js';
 import { minimizeLbfgs } from './lbfgs.js';
 
-export const weights = { bond: 5, angle: 2, planar: 5, chiral: 10, torsion: 0.3, linear: 20, repulsion: 5, tether: 0 };
+export const weights = { bond: 5, angle: 2, planar: 5, chiral: 10, ez: 0.3, ring: 0.1, linear: 20, repulsion: 5, tether: 0 };
 
 // Typical bond lengths (Å) by sorted element pair and bond order (1.5 is aromatic); from AMSR.
 const lengthTable = Object.fromEntries(Object.entries({
@@ -50,7 +50,7 @@ function smallRings(neighbors, maxSize = 8) {
 
 // Builds the restraint lists for a heavy-atom ligand graph, using the input geometry only to choose chirality
 // and E/Z senses and to keep curved fullerene cages as they are.
-export function buildTerms(atoms, bonds, designated = []) {
+export function buildTerms(atoms, bonds, designated = [], w = weights) {
   const count = atoms.length;
   const neighbors = Array.from({ length: count }, () => []);
   for (const [a, b, order = 1] of bonds) if (atoms[a] && atoms[b] && a !== b) {
@@ -82,8 +82,15 @@ export function buildTerms(atoms, bonds, designated = []) {
 
   // Bond lengths: AMSR's table, with resonance-shortened single bonds between two flat atoms.
   const bondOrder = (a, b, order) => aromaticEdges.has(pairKey(a, b)) || order === 4 ? 1.5 : order;
+  // Fullerene-like cages have topological ideals: bonds in a pentagon are long (1.45), bonds between two hexagons
+  // short (1.40), and face angles are those of a regular pentagon (108°) or hexagon (120°). No planarity is imposed.
+  const cageBond = (a, b) => {
+    const sizes = rings.filter(ring => ring.some((index, i) => index === a && ring[(i + 1) % ring.length] === b ||
+      index === b && ring[(i + 1) % ring.length] === a)).map(ring => ring.length);
+    return sizes.includes(5) ? 1.45 : sizes.length && sizes.every(size => size === 6) ? 1.40 : distance(a, b);
+  };
   function idealLength(a, b, order) {
-    if (cage.has(a) && cage.has(b)) return distance(a, b);
+    if (cage.has(a) && cage.has(b)) return cageBond(a, b);
     const first = atoms[a].element, second = atoms[b].element, bo = bondOrder(a, b, order);
     if (bo === 1 && flat(a) && flat(b)) {
       const single = lengthTable[elementKey(first, second, 1)], aromatic = lengthTable[elementKey(first, second, 1.5)];
@@ -128,23 +135,33 @@ export function buildTerms(atoms, bonds, designated = []) {
       if (rings.some(ring => ring.length === 3 && ring.includes(a) && ring.includes(b) && ring.includes(c))) continue;
       let ideal = idealAngle(a, b, c);
       if (cage.has(a) && cage.has(b) && cage.has(c)) {
-        const [va, vb, vc] = [a, b, c].map(position);
-        const u = va.map((v, k) => v - vb[k]), w = vc.map((v, k) => v - vb[k]);
-        ideal = Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (Math.hypot(...u) * Math.hypot(...w))))) / deg;
+        const sizes = ringsAround(a, b, c).map(ring => ring.length);
+        if (sizes.includes(5)) ideal = 108;
+        else if (sizes.includes(6)) ideal = 120;
+        else {
+          const [va, vb, vc] = [a, b, c].map(position);
+          const u = va.map((v, k) => v - vb[k]), w = vc.map((v, k) => v - vb[k]);
+          ideal = Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (Math.hypot(...u) * Math.hypot(...w))))) / deg;
+        }
       }
       if (!angleIndex.has(b)) angleIndex.set(b, []);
       angleIndex.get(b).push(terms.angles.length);
       terms.angles.push([a, b, c, ideal]);
     }
   }
-  // A trigonal center's three angles must sum to 360°; spread any shortfall over angles no small ring fixes.
+  // A trigonal center's three angles must sum to 360°; spread any shortfall over angles whose two bonds share no
+  // small ring. As in AMSR this compares ring sizes, not rings, so a bridgehead between two five-rings stays
+  // pyramidal instead of being forced flat.
+  const bondRingSizes = (a, b) => new Set(rings.filter(ring => ring.some((index, i) =>
+    index === a && ring[(i + 1) % ring.length] === b || index === b && ring[(i + 1) % ring.length] === a)).map(ring => ring.length));
   for (const [b, indices] of angleIndex) {
     if (!sp2.has(b) || indices.length !== 3) continue;
     const total = indices.reduce((sum, k) => sum + terms.angles[k][3], 0);
     if (Math.abs(total - 360) < 1) continue;
     const free = indices.filter(k => {
       const [a, , c] = terms.angles[k];
-      return !ringsAround(a, b, c).some(ring => ring.length <= 6);
+      const common = [...bondRingSizes(a, b)].filter(size => bondRingSizes(b, c).has(size));
+      return !common.length || Math.min(...common) > 6;
     });
     for (const k of free) terms.angles[k][3] += (360 - total) / free.length;
   }
@@ -174,12 +191,36 @@ export function buildTerms(atoms, bonds, designated = []) {
     const record = designation.get(j);
     if (record) around = [...record.slice(1, 4), ...around.filter(i => !record.slice(1, 4).includes(i))];
     const input = record ? record[4] : volume(j, around[0], around[1], around[2]);
-    if (!record && Math.abs(input) < 0.5) continue;
-    const sign = Math.sign(input);
+    // Every centre gets a sign (even a near-planar one), so the term set is the same on every pass.
+    const sign = input < 0 ? -1 : 1;
     const lengths = around.slice(0, 3).map(i => idealLength(j, i, neighbors[j].find(([index]) => index === i)[1]));
     const target = sign * 2.5 * lengths[0] * lengths[1] * lengths[2] / 1.54 ** 3;
     terms.chiral.push([j, around[0], around[1], around[2], sign, target]);
     if (around.length >= 4) terms.chiral.push([j, around[0], around[1], around[3], -sign, -target]);
+  }
+
+  // Cage vertices must bulge outward: a one-sided volume term (the chirality hinge) with its sign taken from
+  // which side of the cage centre the vertex sits, so a vertex pushed inside the cage is pulled back out.
+  if (cage.size) {
+    const centre = [0, 1, 2].map(k => [...cage].reduce((sum, i) => sum + position(i)[k], 0) / cage.size);
+    for (const j of cage) {
+      const around = neighbors[j].map(([index]) => index);
+      if (around.length !== 3 || !around.every(i => cage.has(i))) continue;
+      const [a, b, c] = around, [pa, pb, pc] = [a, b, c].map(position);
+      const u = pb.map((v, k) => v - pa[k]), v = pc.map((value, k) => value - pa[k]);
+      const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const outward = [0, 1, 2].reduce((sum, k) => sum + ((pa[k] + pb[k] + pc[k]) / 3 - centre[k]) * normal[k], 0);
+      if (!outward) continue;
+      const cosines = [[a, b], [a, c], [b, c]].map(([first, second]) => {
+        const sizes = ringsAround(first, j, second).map(ring => ring.length);
+        return Math.cos((sizes.includes(5) ? 108 : 120) * deg);
+      });
+      const [x, y, z] = cosines;
+      const lengths = around.map(i => idealLength(j, i, 1));
+      const ideal = lengths[0] * lengths[1] * lengths[2] * Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z + 2 * x * y * z));
+      const sign = outward > 0 ? -1 : 1;
+      terms.chiral.push([j, a, b, c, sign, sign * 0.7 * ideal]);
+    }
   }
 
   // Torsions that are really planarity: E/Z double bonds and consecutive flat atoms in small rings.
@@ -198,15 +239,19 @@ export function buildTerms(atoms, bonds, designated = []) {
     const left = neighbors[b].find(([index]) => index !== c), right = neighbors[c].find(([index]) => index !== b);
     if (!left || !right) continue;
     const quad = [left[0], b, c, right[0]];
-    terms.torsions.push([...quad, Math.abs(torsionOf(quad)) < 90 ? 0 : 180]);
+    terms.torsions.push([...quad, Math.abs(torsionOf(quad)) < 90 ? 0 : 180, w.ez]);
   }
+  const planarBonds = new Set();
   for (const ring of rings.filter(path => path.length <= 7 && !path.every(i => cage.has(i)))) {
     // `ring` is stored as a path from one bonded atom to its partner, so consecutive entries are bonded.
     const n = ring.length;
     for (let i = 0; i < n; i++) {
       const quad = [0, 1, 2, 3].map(offset => ring[(i + offset) % n]);
-      if (quad.every(index => sp2.has(index)) && !doubleBonded.has(pairKey(quad[1], quad[2])))
-        terms.torsions.push([...quad, 0]);
+      const middle = pairKey(quad[1], quad[2]);
+      if (quad.every(index => sp2.has(index)) && !doubleBonded.has(middle) && !planarBonds.has(middle)) {
+        planarBonds.add(middle);
+        terms.torsions.push([...quad, 0, w.ring]);
+      }
     }
   }
 
@@ -229,97 +274,121 @@ export function buildTerms(atoms, bonds, designated = []) {
   return terms;
 }
 
-const sub3 = (x, i, j) => [x[3 * i] - x[3 * j], x[3 * i + 1] - x[3 * j + 1], x[3 * i + 2] - x[3 * j + 2]];
-const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// Scratch vectors, so the energy loop allocates nothing.
+const [V1, V2, V3, C23, C31, C12, N1, N2, M, GA, GB, GC] = Array.from({ length: 12 }, () => new Float64Array(3));
+const diff3 = (out, x, i, j) => { out[0] = x[3 * i] - x[3 * j]; out[1] = x[3 * i + 1] - x[3 * j + 1]; out[2] = x[3 * i + 2] - x[3 * j + 2]; };
+const cross3 = (out, a, b) => { out[0] = a[1] * b[2] - a[2] * b[1]; out[1] = a[2] * b[0] - a[0] * b[2]; out[2] = a[0] * b[1] - a[1] * b[0]; };
 const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const norm3 = a => Math.hypot(a[0], a[1], a[2]);
-const add = (gradient, i, v) => { gradient[3 * i] += v[0]; gradient[3 * i + 1] += v[1]; gradient[3 * i + 2] += v[2]; };
+const norm3 = a => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+const add3 = (gradient, i, v, scale = 1) => { gradient[3 * i] += scale * v[0]; gradient[3 * i + 1] += scale * v[1]; gradient[3 * i + 2] += scale * v[2]; };
 
 // Energy and gradient of all terms (a port of AMSR's cost_and_grad).
 export function evaluateTerms(x, gradient, terms, origin = null, w = weights) {
   let energy = 0;
   for (const [i, j, ideal] of terms.bonds) {
-    const d = sub3(x, i, j), dist = norm3(d);
+    diff3(V1, x, i, j);
+    const dist = norm3(V1);
     if (dist < 1e-10) continue;
     const r = w.bond * (dist - ideal);
     energy += r * r;
     const scale = 2 * w.bond * r / dist;
-    add(gradient, i, d.map(v => scale * v)); add(gradient, j, d.map(v => -scale * v));
+    add3(gradient, i, V1, scale); add3(gradient, j, V1, -scale);
   }
   for (const [a, b, c, ideal] of terms.angles) {
-    const v1 = sub3(x, a, b), v2 = sub3(x, c, b), n1 = norm3(v1), n2 = norm3(v2);
+    diff3(V1, x, a, b); diff3(V2, x, c, b);
+    const n1 = norm3(V1), n2 = norm3(V2);
     if (n1 < 1e-10 || n2 < 1e-10) continue;
-    const length = 0.5 * (n1 + n2), cosine = Math.max(-1, Math.min(1, dot3(v1, v2) / (n1 * n2)));
-    const theta = Math.acos(cosine), half = (theta - ideal * deg) / 2, sine = Math.sin(half), cosHalf = Math.cos(half);
+    const length = 0.5 * (n1 + n2), cosine = Math.max(-1, Math.min(1, dot3(V1, V2) / (n1 * n2)));
+    const theta = Math.acos(cosine), half = (theta - ideal * deg) / 2, sine = Math.sin(half);
     const r = w.angle * 2 * length * sine;
     energy += r * r;
     const sinTheta = Math.sin(theta);
     if (sinTheta < 1e-10) continue;
-    const u1 = v1.map(v => v / n1), u2 = v2.map(v => v / n2);
-    const drTheta = w.angle * length * cosHalf, drLength = w.angle * 2 * sine, scale = 2 * r;
-    const da = u1.map((v, k) => (cosine * v - u2[k]) / (sinTheta * n1));
-    const dc = u2.map((v, k) => (cosine * v - u1[k]) / (sinTheta * n2));
-    add(gradient, a, da.map((v, k) => scale * (drTheta * v + drLength * 0.5 * u1[k])));
-    add(gradient, c, dc.map((v, k) => scale * (drTheta * v + drLength * 0.5 * u2[k])));
-    add(gradient, b, da.map((v, k) => scale * (drTheta * -(v + dc[k]) - drLength * 0.5 * (u1[k] + u2[k]))));
+    const drTheta = w.angle * length * Math.cos(half), drLength = w.angle * 2 * sine, scale = 2 * r;
+    for (let k = 0; k < 3; k++) {
+      const u1 = V1[k] / n1, u2 = V2[k] / n2;
+      const da = (cosine * u1 - u2) / (sinTheta * n1), dc = (cosine * u2 - u1) / (sinTheta * n2);
+      GA[k] = scale * (drTheta * da + drLength * 0.5 * u1);
+      GC[k] = scale * (drTheta * dc + drLength * 0.5 * u2);
+      GB[k] = scale * (drTheta * -(da + dc) - drLength * 0.5 * (u1 + u2));
+    }
+    add3(gradient, a, GA); add3(gradient, b, GB); add3(gradient, c, GC);
   }
   for (const [j, a, b, c] of terms.planar) {
-    const v1 = sub3(x, a, j), v2 = sub3(x, b, j), v3 = sub3(x, c, j);
-    const c23 = cross3(v2, v3), c31 = cross3(v3, v1), c12 = cross3(v1, v2);
-    const volume = dot3(v1, c23), n1 = norm3(v1), n2 = norm3(v2), n3 = norm3(v3), norm = n1 * n2 * n3 + 1e-10;
+    diff3(V1, x, a, j); diff3(V2, x, b, j); diff3(V3, x, c, j);
+    cross3(C23, V2, V3); cross3(C31, V3, V1); cross3(C12, V1, V2);
+    const volume = dot3(V1, C23), n1 = norm3(V1), n2 = norm3(V2), n3 = norm3(V3), norm = n1 * n2 * n3 + 1e-10;
     const r = w.planar * volume / norm;
     energy += r * r;
     const inverse = 1 / norm, q = volume * inverse, scale = 2 * r * w.planar;
-    const ga = c23.map((v, k) => scale * (v * inverse - (n1 > 1e-10 ? q * n2 * n3 / n1 * v1[k] * inverse : 0)));
-    const gb = c31.map((v, k) => scale * (v * inverse - (n2 > 1e-10 ? q * n1 * n3 / n2 * v2[k] * inverse : 0)));
-    const gc = c12.map((v, k) => scale * (v * inverse - (n3 > 1e-10 ? q * n1 * n2 / n3 * v3[k] * inverse : 0)));
-    add(gradient, a, ga); add(gradient, b, gb); add(gradient, c, gc);
-    add(gradient, j, ga.map((v, k) => -(v + gb[k] + gc[k])));
+    const fa = n1 > 1e-10 ? q * n2 * n3 / n1 * inverse : 0, fb = n2 > 1e-10 ? q * n1 * n3 / n2 * inverse : 0,
+      fc = n3 > 1e-10 ? q * n1 * n2 / n3 * inverse : 0;
+    for (let k = 0; k < 3; k++) {
+      GA[k] = scale * (C23[k] * inverse - fa * V1[k]);
+      GB[k] = scale * (C31[k] * inverse - fb * V2[k]);
+      GC[k] = scale * (C12[k] * inverse - fc * V3[k]);
+    }
+    add3(gradient, a, GA); add3(gradient, b, GB); add3(gradient, c, GC);
+    for (let k = 0; k < 3; k++) GA[k] = -(GA[k] + GB[k] + GC[k]);
+    add3(gradient, j, GA);
   }
   for (const [j, a, b, c, sign, target] of terms.chiral) {
-    const v1 = sub3(x, a, j), v2 = sub3(x, b, j), v3 = sub3(x, c, j), c23 = cross3(v2, v3);
-    const raw = sign * (target - dot3(v1, c23));
+    diff3(V1, x, a, j); diff3(V2, x, b, j); diff3(V3, x, c, j);
+    cross3(C23, V2, V3);
+    const raw = sign * (target - dot3(V1, C23));
     if (raw <= 0) continue;
     const r = w.chiral * raw;
     energy += r * r;
+    cross3(C31, V3, V1); cross3(C12, V1, V2);
     const scale = 2 * r * -w.chiral * sign;
-    const ga = c23.map(v => scale * v), gb = cross3(v3, v1).map(v => scale * v), gc = cross3(v1, v2).map(v => scale * v);
-    add(gradient, a, ga); add(gradient, b, gb); add(gradient, c, gc);
-    add(gradient, j, ga.map((v, k) => -(v + gb[k] + gc[k])));
+    for (let k = 0; k < 3; k++) { GA[k] = scale * C23[k]; GB[k] = scale * C31[k]; GC[k] = scale * C12[k]; }
+    add3(gradient, a, GA); add3(gradient, b, GB); add3(gradient, c, GC);
+    for (let k = 0; k < 3; k++) GA[k] = -(GA[k] + GB[k] + GC[k]);
+    add3(gradient, j, GA);
   }
-  for (const [s0, s1, s2, s3, target] of terms.torsions) {
-    const b1 = sub3(x, s1, s0), b2 = sub3(x, s2, s1), b3 = sub3(x, s3, s2), n1 = cross3(b1, b2), n2 = cross3(b2, b3);
-    const n1n = norm3(n1), n2n = norm3(n2), b2n = norm3(b2);
+  for (const [s0, s1, s2, s3, target, weight] of terms.torsions) {
+    diff3(V1, x, s1, s0); diff3(V2, x, s2, s1); diff3(V3, x, s3, s2);
+    cross3(N1, V1, V2); cross3(N2, V2, V3);
+    const n1n = norm3(N1), n2n = norm3(N2), b2n = norm3(V2);
     if (n1n < 1e-10 || n2n < 1e-10 || b2n < 1e-10) continue;
-    const inverse = 1 / (n1n * n2n), m = cross3(n1, n2);
-    let diff = Math.atan2(dot3(m, b2) * inverse / b2n, dot3(n1, n2) * inverse) / deg - target;
-    while (diff >= 180) diff -= 360;
-    while (diff < -180) diff += 360;
-    const r = w.torsion * diff;
+    const inverse = 1 / (n1n * n2n);
+    cross3(M, N1, N2);
+    let delta = Math.atan2(dot3(M, V2) * inverse / b2n, dot3(N1, N2) * inverse) / deg - target;
+    while (delta >= 180) delta -= 360;
+    while (delta < -180) delta += 360;
+    const r = weight * delta;
     energy += r * r;
     const f0 = -b2n / (n1n * n1n), f3 = b2n / (n2n * n2n);
-    const d0 = n1.map(v => f0 * v), d3 = n2.map(v => f3 * v);
-    const c1 = dot3(b1, b2) / (b2n * b2n), c2 = dot3(b3, b2) / (b2n * b2n);
-    const d1 = d0.map((v, k) => -(c1 + 1) * v + c2 * d3[k]), d2 = d0.map((v, k) => c1 * v - (c2 + 1) * d3[k]);
-    const scale = 2 * w.torsion * r / deg;
-    add(gradient, s0, d0.map(v => scale * v)); add(gradient, s1, d1.map(v => scale * v));
-    add(gradient, s2, d2.map(v => scale * v)); add(gradient, s3, d3.map(v => scale * v));
+    const c1 = dot3(V1, V2) / (b2n * b2n), c2 = dot3(V3, V2) / (b2n * b2n), scale = 2 * weight * r / deg;
+    for (let k = 0; k < 3; k++) {
+      const d0 = f0 * N1[k], d3 = f3 * N2[k];
+      GA[k] = scale * d0; GB[k] = scale * (-(c1 + 1) * d0 + c2 * d3);
+      GC[k] = scale * (c1 * d0 - (c2 + 1) * d3); M[k] = scale * d3;
+    }
+    add3(gradient, s0, GA); add3(gradient, s1, GB); add3(gradient, s2, GC); add3(gradient, s3, M);
   }
   for (const [a, b, c] of terms.linear) {
-    const v1 = sub3(x, a, b), v2 = sub3(x, c, b), n1sq = dot3(v1, v1), n2sq = dot3(v2, v2), d12 = dot3(v1, v2);
+    diff3(V1, x, a, b); diff3(V2, x, c, b);
+    const n1sq = dot3(V1, V1), n2sq = dot3(V2, V2), d12 = dot3(V1, V2);
     const denominator = n1sq * n2sq + 1e-20, sin2 = (n1sq * n2sq - d12 * d12) / denominator, w2 = w.linear * w.linear;
     energy += w2 * sin2;
     const inverse = 1 / denominator;
-    const da = v1.map((v, k) => w2 * 2 * ((n2sq * v - d12 * v2[k]) * inverse - sin2 * v / n1sq));
-    const dc = v2.map((v, k) => w2 * 2 * ((n1sq * v - d12 * v1[k]) * inverse - sin2 * v / n2sq));
-    add(gradient, a, da); add(gradient, c, dc); add(gradient, b, da.map((v, k) => -(v + dc[k])));
+    for (let k = 0; k < 3; k++) {
+      GA[k] = w2 * 2 * ((n2sq * V1[k] - d12 * V2[k]) * inverse - sin2 * V1[k] / n1sq);
+      GC[k] = w2 * 2 * ((n1sq * V2[k] - d12 * V1[k]) * inverse - sin2 * V2[k] / n2sq);
+      GB[k] = -(GA[k] + GC[k]);
+    }
+    add3(gradient, a, GA); add3(gradient, c, GC); add3(gradient, b, GB);
   }
   for (const [a, b, minimum] of terms.repulsion) {
-    const d = sub3(x, a, b), dist = Math.max(1e-6, norm3(d)), delta = dist - minimum;
-    if (delta >= 0) continue;
+    const dx = x[3 * a] - x[3 * b], dy = x[3 * a + 1] - x[3 * b + 1], dz = x[3 * a + 2] - x[3 * b + 2];
+    const squared = dx * dx + dy * dy + dz * dz;
+    if (squared >= minimum * minimum) continue;
+    const dist = Math.max(1e-6, Math.sqrt(squared)), delta = dist - minimum;
     energy += w.repulsion * delta * delta;
     const scale = 2 * w.repulsion * delta / dist;
-    add(gradient, a, d.map(v => scale * v)); add(gradient, b, d.map(v => -scale * v));
+    gradient[3 * a] += scale * dx; gradient[3 * a + 1] += scale * dy; gradient[3 * a + 2] += scale * dz;
+    gradient[3 * b] -= scale * dx; gradient[3 * b + 1] -= scale * dy; gradient[3 * b + 2] -= scale * dz;
   }
   if (origin) for (let k = 0; k < x.length; k++) {
     const delta = x[k] - origin[k];
@@ -330,15 +399,25 @@ export function evaluateTerms(x, gradient, terms, origin = null, w = weights) {
 }
 
 // Relaxes a heavy-atom ligand to ideal bond lengths and angles, keeping stereochemistry and planarity.
-export function relaxMolecule(atoms, bonds, { iterations = 300, stereo = [] } = {}) {
+export function relaxMolecule(atoms, bonds, { iterations = 1500, stereo = [] } = {}) {
   if (!atoms?.length || !bonds?.length) return atoms;
   const terms = buildTerms(atoms, bonds, stereo);
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
   const x = origin.slice();
-  minimizeLbfgs(x, (xyz, gradient) => evaluateTerms(xyz, gradient, terms, origin), { iterations, maxStep: 0.3 });
+  minimizeLbfgs(x, (xyz, gradient) => evaluateTerms(xyz, gradient, terms, origin),
+    { iterations, maxStep: 0.3, memory: 12,
+      // Cages are soft (collective breathing and buckling modes), so they converge to a tighter tolerance.
+      tolerance: curvedCageAtoms(atoms, bonds).size ? 0.01 : 0.2 });
   return atoms.map((atom, i) => ({ ...atom, x: x[3 * i], y: x[3 * i + 1], z: x[3 * i + 2] }));
 }
 
 // Handedness of every tetrahedral carbon in a (good) geometry, as [center, a, b, c, sign] atom-index records.
 export const captureStereo = (atoms, bonds) => buildTerms(atoms, bonds).chiral
   .filter((term, i, all) => i === 0 || term[0] !== all[i - 1][0]).map(([j, a, b, c, sign]) => [j, a, b, c, sign]);
+
+// Largest deviation (Å) of a fullerene-like cage's bonds from their topological ideals; 0 when there is no cage.
+export function cageDistortion(atoms, bonds) {
+  const terms = buildTerms(atoms, bonds), cage = curvedCageAtoms(atoms, bonds);
+  return Math.max(0, ...terms.bonds.filter(([a, b]) => cage.has(a) && cage.has(b)).map(([a, b, ideal]) =>
+    Math.abs(Math.hypot(atoms[a].x - atoms[b].x, atoms[a].y - atoms[b].y, atoms[a].z - atoms[b].z) - ideal)));
+}
