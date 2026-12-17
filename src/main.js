@@ -4,7 +4,7 @@ import { Vector3, Quaternion, CylinderGeometry, SphereGeometry, MeshBasicMateria
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeBondComponents } from './ligand-edit.js';
+import { canChangeAtom, canCloseRing, canGrow, nextAllowedBondOrder, ligandSdf, removeAtomComponents, removeAtomsComponents, removeBondComponents } from './ligand-edit.js';
 import { captureStereo } from './ligand-forcefield.js';
 import { pegFragment, pegUnitsForDistance, ringTemplates } from './ligand-fragments.js';
 import { isGroupHovered, nextSelection, nextMoleculeName } from './group-interaction.js';
@@ -34,7 +34,7 @@ document.getElementById('app').innerHTML = [
   '<input id="fetch-input" name="structure-query" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Enter protein or molecule name, ID, or SMILES" title="PDB ID, protein or molecule name, PubChem CID, or SMILES · Enter to load" placeholder="enter protein or molecule name, ID, or SMILES"><input id="upload-input" type="file" accept=".pdb,.cif,.mmcif,.sdf" hidden>',
   '<div id="search-results" hidden></div>',
   '<div id="status" role="status"></div><div id="groups"></div></section>',
-  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><button id="box-mode" aria-pressed="false" title="Box select · Drag a rectangle around objects; Shift adds" aria-label="Box select" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="2 2"/><path d="m16 21 2-2 2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="export-pdb" title="Export visible objects as PDB" aria-label="Export visible objects as PDB" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m0 0-5-5m5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button></section>',
+  '<section class="toolbar" role="toolbar" aria-label="Viewer tools"><button id="move-mode" class="active" aria-pressed="true" title="Move · Drag to rotate, right-drag to translate" aria-label="Move"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="5.8" ry="2.5"/><ellipse cx="12" cy="12" rx="2.5" ry="5.8"/><path d="M12 5V2l-2 2m2-2 2 2M12 19v3l-2-2m2 2 2-2M5 12H2l2-2m-2 2 2 2M19 12h3l-2-2m2 2-2 2"/></svg></button><button id="lasso-mode" aria-pressed="false" title="Lasso · Drag around ligand atoms or objects to select; Shift adds" aria-label="Lasso" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="2 2" d="M5 5c4-3 12-2 14 4 3 8-7 11-13 8C1 14 2 8 5 5Z"/><path d="m7 18 1 4 3-3"/></svg></button><button id="box-mode" aria-pressed="false" title="Box select · Drag a rectangle around ligand atoms or objects; Shift adds" aria-label="Box select" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="2 2"/><path d="m16 21 2-2 2 2"/></svg></button><span class="separator" aria-hidden="true"></span><button id="erase-mode" title="Eraser · Click a highlighted atom or bond to remove it" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 2 13l8 8h7l5-7L12 3Z M6 17h14"/></svg></button><button id="undo" title="Undo · Ctrl/⌘ Z" aria-label="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button><button id="redo" title="Redo · Ctrl/⌘ Y or Ctrl/⌘ Shift Z" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5m5-5H10a6 6 0 0 0-6 6"/></svg></button><button id="fit" title="Fit view · Home or Ctrl/⌘ Home" aria-label="Fit view" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><button id="upload" title="Upload PDB, CIF, or SDF" aria-label="Upload structure file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button><button id="export-pdb" title="Export visible objects as PDB" aria-label="Export visible objects as PDB" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m0 0-5-5m5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button></section>',
   '<section class="edit-toolbar" role="toolbar" aria-label="Edit tools"><div class="element-tools">',
   '<button id="bond-tool" data-tool="bond" title="Bond · Click bond to cycle order; click atom to add carbon · Click or drag empty canvas to draw ethane" aria-label="Bond"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 19 23 9"/><circle cx="5" cy="19" r="1.5"/><circle cx="23" cy="9" r="1.5"/></svg></button>',
   ...atomTools.map(element => `<button data-element="${element}" title="Click atom to change; drag from atom to add; click canvas to place" aria-label="${element}"><span class="atom-${element.toLowerCase()}">${element[0] + element.slice(1).toLowerCase()}</span></button>`),
@@ -50,7 +50,7 @@ document.getElementById('app').innerHTML = [
 ].join('');
 
 const $ = id => document.getElementById(id);
-$('move-mode').title = 'Move · Click to select; Shift-click to add · Drag to rotate; right, Ctrl, or Shift drag to translate';
+$('move-mode').title = 'Move · Click to select an object or ligand atom; Shift-click to add · Drag to rotate (a selected atom group moves alone and the rest relaxes); right, Ctrl, or Shift drag to translate';
 const toolShortcuts = { m: '#move-mode', l: '#lasso-mode',
   b: '#bond-tool', e: '#erase-mode',
   ...Object.fromEntries(['C', 'N', 'O', 'S', 'F', 'P', 'I'].map(element =>
@@ -267,6 +267,22 @@ const history = [];
 const colors = ['#4c83ad', '#b57c48', '#5c9571', '#866cac'];
 const selectionColor = '#b38a5c';
 const selectedHoverColor = '#c3a274';
+// Atom-level selection inside ligands (group -> Set of atom indices); exclusive with whole-object selection.
+const ATOM_MARK_LIMIT = 1024;
+const atomMarks = new InstancedMesh(new SphereGeometry(0.45, 12, 8),
+  new MeshBasicMaterial({ color: selectionColor, transparent: true, opacity: 0.55, depthTest: false,
+    depthWrite: false }), ATOM_MARK_LIMIT);
+atomMarks.count = 0;
+atomMarks.frustumCulled = false;
+atomMarks.renderOrder = 4;
+stage.viewer.translationGroup.add(atomMarks);
+let atomSelection = new Map();
+// NGL's picking pass draws everything in the scene; the translucent marks would hide the atoms under them.
+const nglPick = stage.pickingControls.pick.bind(stage.pickingControls);
+stage.pickingControls.pick = (x, y) => {
+  atomMarks.visible = false;
+  try { return nglPick(x, y); } finally { atomMarks.visible = true; }
+};
 const hoverColor = '#43b5cc';
 const sulfurColor = '#8f8000';
 const heteroColors = { N: '#3050f8', O: '#ff0d0d', S: sulfurColor, P: '#ff8000', F: '#90e050', CL: '#1ff01f', BR: '#a62929', I: '#940094', SE: '#ffa100' };
@@ -536,7 +552,45 @@ function hoverGroup(group) {
   updatePpiHoverStyles();
   updatePointerCursor();
 }
+function updateAtomMarks() {
+  for (const group of [...atomSelection.keys()]) if (!groups.includes(group)) atomSelection.delete(group);
+  const point = new Vector3(), matrix = new Matrix4();
+  let count = 0;
+  for (const [group, indices] of atomSelection) {
+    if (group.hidden) continue;
+    for (const index of indices) {
+      if (count >= ATOM_MARK_LIMIT || !group.atoms[index]) break;
+      world(group, group.atoms[index], point);
+      atomMarks.setMatrixAt(count++, matrix.makeTranslation(point.x, point.y, point.z));
+    }
+  }
+  atomMarks.count = count;
+  atomMarks.instanceMatrix.needsUpdate = true;
+  stage.viewer.requestRender();
+}
+function selectAtoms(next) {
+  selectGroups([]);
+  atomSelection = new Map();
+  for (const [group, indices] of next)
+    if (groups.includes(group) && !group.hidden && group.type === 'ligand' && indices.size)
+      atomSelection.set(group, new Set(indices));
+  updateAtomMarks();
+}
+function atomAtPick(pick) {
+  const group = groupAtPick(pick);
+  if (!group || group.hidden || group.type !== 'ligand') return null;
+  const index = Number.isInteger(pick.atom?.index) ? pick.atom.index : pick.closestBondAtom?.index;
+  return Number.isInteger(index) && group.atoms[index] ? { group, index } : null;
+}
+function toggleAtom({ group, index }, additive) {
+  const next = new Map(additive ? [...atomSelection].map(([g, set]) => [g, new Set(set)]) : []);
+  const set = next.get(group) || new Set();
+  if (additive && set.has(index)) set.delete(index); else set.add(index);
+  next.set(group, set);
+  selectAtoms(next);
+}
 function selectGroups(next) {
+  if (atomSelection.size) { atomSelection = new Map(); updateAtomMarks(); }
   const previous = selected;
   selected = new Set(next.filter(group => groups.includes(group) && !group.hidden));
   for (const group of new Set([...previous, ...selected])) {
@@ -864,6 +918,7 @@ function updateOverlayPositions() {
   stickMesh.instanceMatrix.needsUpdate = true;
   positionClashMarkers();
   positionDistanceLabels();
+  updateAtomMarks();
   stage.viewer.requestRender();
 }
 function transform(group) {
@@ -903,6 +958,7 @@ function applyAtomSnapshot(group, snapshot) {
   group.component.updateRepresentations({ position: true });
   applyTransform(group, snapshot.transform);
   syncAtomWorkers(group);
+  updateAtomMarks();
   stage.viewer.requestRender();
 }
 // Each tetrahedral centre's handedness is remembered by atom name, the first time it appears with valid geometry
@@ -937,7 +993,7 @@ function ligandInput(group) {
     Math.abs(store.z[i] - atom.z + group.center[2]) > 0.03)) return null;
   const bondStore = group.component.structure.bondStore;
   const bonds = Array.from({ length: bondStore.count }, (_, i) => [bondStore.atomIndex1[i], bondStore.atomIndex2[i], bondStore.bondOrder[i] || 1]);
-  return { atoms: group.atoms.map(atom => {
+  return { stereo: resolveStereo(group), atoms: group.atoms.map(atom => {
     const point = world(group, atom);
     return { x: point.x, y: point.y, z: point.z, element: atom.element, residue: atom.residue };
   }), bonds };
@@ -1615,16 +1671,20 @@ async function completeAddedAtom(data) {
 function nextLigandOptimization() {
   if (!ligandOptimization) return;
   while (ligandOptimization.targets.length) {
-    const { group, targetId } = ligandOptimization.targets.shift();
+    const { group, targetId, fixed } = ligandOptimization.targets.shift();
     const input = ligandInput(group);
     if (!input) { ligandOptimization.unavailable++; continue; }
     analysis.postMessage({ type: 'optimizeLigand', revision: ligandOptimization.revision, id: group.id, targetId,
-      relaxInternal: group.sourceFormat === 'sdf',
+      relaxInternal: group.sourceFormat === 'sdf', fixed,
       ...input, transforms: visibleTransforms() });
     return;
   }
-  const { changes, unavailable } = ligandOptimization;
+  const { changes, unavailable, pending } = ligandOptimization;
   ligandOptimization = null;
+  // A dragged selection that needed no relaxing is still a change.
+  for (const [group, before] of pending || [])
+    if (!changes.some(change => change.group === group) && groups.includes(group))
+      changes.push({ group, before, after: atomSnapshot(group) });
   if (changes.length) recordAction({ type: 'atoms', changes });
   finishOptimization(changes.length > 0, unavailable);
 }
@@ -1887,7 +1947,7 @@ function handleAnalysisMessage(event) {
           const original = world(group, group.atoms[i]);
           return point.some((value, axis) => Math.abs(value - original.getComponent(axis)) > 1e-4);
         })) {
-      const before = atomSnapshot(group);
+      const before = ligandOptimization.pending?.get(group) || atomSnapshot(group);
       applyAtomSnapshot(group, ligandWorldSnapshot(data.result.positions));
       ligandOptimization.changes.push({ group, before, after: atomSnapshot(group) });
     }
@@ -2348,6 +2408,7 @@ function record(before, after, preservesInterfaces = false) {
 function applyVisibility(group, state) {
   if (!groups.includes(group)) return;
   if (state && selected.has(group)) selectGroups([...selected].filter(item => item !== group));
+  if (state && atomSelection.delete(group)) updateAtomMarks();
   group.hidden = state;
   if (selectionMode && !visibleGroups().length) stopSelection(false);
   if (state && hovered === group) hoverGroup(null);
@@ -2395,6 +2456,7 @@ function removeGroup(group) {
   if (hovered === group) hoverGroup(null);
   if (selected.has(group)) selectGroups([...selected].filter(item => item !== group));
   groups.splice(index, 1);
+  if (atomSelection.delete(group)) updateAtomMarks();
   if (selectionMode && !visibleGroups().length) stopSelection(false);
   group.component.setVisibility(false);
   group.row = null;
@@ -2413,6 +2475,19 @@ function restoreGroup(action) {
   renderInterfaces(displayedPairs);
   scheduleAnalysis();
   stage.viewer.requestRender();
+}
+async function deleteSelectedAtoms() {
+  if (editGroup || drawMode || loadCount || gesture || optimizationPending || !atomSelection.size) return;
+  const targets = [...atomSelection].map(([group, indices]) => [group, [...indices]]);
+  selectAtoms(new Map());
+  for (const [group, indices] of targets) {
+    if (!groups.includes(group)) continue;
+    const snapshot = ligandSnapshot(group);
+    if (!snapshot) continue;
+    const { before, heavy } = snapshot;
+    const parts = removeAtomsComponents(heavy, indices.map(i => heavy.index.get(i)).filter(i => i !== undefined));
+    if (parts) await applyRemovedLigandGraph(group, before, parts);
+  }
 }
 function deleteSelectedGroups() {
   if (!selected.size || editGroup || drawMode || loadCount || gesture || optimizationPending) return;
@@ -2466,6 +2541,7 @@ function restoreJoinedLigands(action, side, rollback) {
 }
 function undo() {
   if (!historyIndex || loadCount || gesture || optimizationPending) return;
+  if (atomSelection.size) selectAtoms(new Map());
   const action = history[--historyIndex];
   if (action.type === 'delete') restoreGroup(action);
   else if (action.type === 'deleteSelection')
@@ -2486,6 +2562,7 @@ function undo() {
 }
 function redo() {
   if (historyIndex === history.length || loadCount || gesture || optimizationPending) return;
+  if (atomSelection.size) selectAtoms(new Map());
   const action = history[historyIndex++];
   if (action.type === 'delete') Object.assign(action, removeGroup(action.group));
   else if (action.type === 'deleteSelection')
@@ -2514,8 +2591,32 @@ function groupCentroid(group) {
   }
   return center.applyMatrix4(group.component.matrix);
 }
-function beginGesture(kind, x, y, group) {
+function beginAtomGesture(kind, x, y) {
+  const atomEntries = [...atomSelection].map(([group, indices]) => ({ group, indices: [...indices],
+    start: group.atoms.map(atom => world(group, atom)), before: atomSnapshot(group) }));
+  const pivot = new Vector3();
+  let count = 0;
+  for (const entry of atomEntries) for (const index of entry.indices) { pivot.add(entry.start[index]); count++; }
+  pivot.divideScalar(count);
+  gesture = { kind, entries: [], atomEntries, pivot, x, y, orientation: viewOrientation(),
+    preservesInterfaces: false, moved: false };
+  updateHistoryButtons();
+  document.querySelectorAll('.pair-optimize').forEach(button => { button.disabled = true; });
+  hoverGroup(null);
+  updatePointerCursor();
+  return true;
+}
+// Releasing a dragged atom selection pins it and relaxes the rest of its molecule around it.
+function finishAtomGesture(g) {
+  const revision = beginOptimization(`ligand:${g.atomEntries[0].group.id}`);
+  ligandOptimization = { revision, changes: [], unavailable: 0,
+    pending: new Map(g.atomEntries.map(entry => [entry.group, entry.before])),
+    targets: g.atomEntries.map(entry => ({ group: entry.group, targetId: null, fixed: entry.indices })) };
+  nextLigandOptimization();
+}
+function beginGesture(kind, x, y, group, atomMode = false) {
   if (loadCount || optimizationPending || editGroup || drawMode || !groups.includes(group) || group.hidden) return false;
+  if (atomMode && atomSelection.size) return beginAtomGesture(kind, x, y);
   if (!selected.has(group)) selectGroup(group);
   const entries = [...selected].map(item => ({ group: item, before: transform(item),
     localCenter: item.component.getCenterUntransformed().clone(),
@@ -2531,11 +2632,16 @@ function beginGesture(kind, x, y, group) {
   updatePointerCursor();
   return true;
 }
+function moveAtoms(entry, place) {
+  const positions = entry.start.map(point => point.toArray());
+  for (const index of entry.indices) positions[index] = place(entry.start[index].clone()).toArray();
+  applyAtomSnapshot(entry.group, ligandWorldSnapshot(positions));
+}
 function dragGesture(event) {
   if (!gesture && objectDragCandidate && event.pointerId === objectDragCandidate.pointerId &&
       Math.hypot(event.clientX - objectDragCandidate.x, event.clientY - objectDragCandidate.y) >= 4) {
     beginGesture(objectDragCandidate.kind, objectDragCandidate.x, objectDragCandidate.y,
-      objectDragCandidate.group);
+      objectDragCandidate.group, objectDragCandidate.atomMode);
     objectDragCandidate = null;
   }
   if (!gesture) return;
@@ -2551,9 +2657,12 @@ function dragGesture(event) {
     for (const entry of g.entries) applyTransform(entry.group, {
       position: new Vector3(...entry.before.position).add(delta).toArray(), rotation: entry.before.rotation
     });
+    for (const entry of g.atomEntries || []) moveAtoms(entry, point => point.add(delta));
   } else {
     const turn = new Quaternion().setFromAxisAngle(up, dx * 0.008)
       .multiply(new Quaternion().setFromAxisAngle(right, dy * 0.008));
+    for (const entry of g.atomEntries || [])
+      moveAtoms(entry, point => point.sub(g.pivot).applyQuaternion(turn).add(g.pivot));
     for (const entry of g.entries) {
       const center = entry.worldCenter.clone().sub(g.pivot).applyQuaternion(turn).add(g.pivot);
       const position = center.sub(entry.localCenter);
@@ -2573,6 +2682,17 @@ function endGesture(event) {
   if (!gesture) return;
   const g = gesture;
   gesture = null;
+  if (g.atomEntries) {
+    if (g.moved) {
+      suppressMoveClick = true;
+      setTimeout(() => { suppressMoveClick = false; }, 0);
+      finishAtomGesture(g);
+    }
+    updateHistoryButtons();
+    updatePointerCursor();
+    event.preventDefault(); event.stopPropagation();
+    return;
+  }
   if (g.moved) {
     suppressMoveClick = true;
     setTimeout(() => { suppressMoveClick = false; }, 0);
@@ -2609,6 +2729,22 @@ function lassoHits(polygon) {
     return false;
   });
 }
+// Ligand atoms inside the lasso, per molecule; proteins are only selected whole, when no ligand atom is hit.
+function lassoAtomHits(polygon) {
+  const xs = polygon.map(point => point[0]), ys = polygon.map(point => point[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const height = lassoLayer.clientHeight, position = new Vector3(), hits = new Map();
+  for (const group of visibleGroups()) if (group.type === 'ligand') group.atoms.forEach((atom, index) => {
+    if (atom.element === 'H' || atom.element === 'D') return;
+    const screen = stage.viewerControls.getPositionOnCanvas(world(group, atom, position));
+    const x = screen.x, y = height - screen.y;
+    if (x >= minX && x <= maxX && y >= minY && y <= maxY && pointInPolygon(x, y, polygon)) {
+      if (!hits.has(group)) hits.set(group, new Set());
+      hits.get(group).add(index);
+    }
+  });
+  return hits;
+}
 lassoLayer.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !selectionMode) return;
   selectionStroke = { pointerId: event.pointerId, points: [lassoPoint(event)], additive: event.shiftKey };
@@ -2644,13 +2780,21 @@ lassoLayer.addEventListener('pointerup', event => {
   const xs = points.map(item => item[0]), ys = points.map(item => item[1]);
   if (points.length >= 3 && (Math.max(...xs) - Math.min(...xs)) *
       (Math.max(...ys) - Math.min(...ys)) > 36) {
-    const hits = lassoHits(points);
-    selectGroups(additive || event.shiftKey ? [...selected, ...hits] : hits);
+    const atomHits = lassoAtomHits(points), add = additive || event.shiftKey;
+    if (atomHits.size) {
+      if (add) for (const [group, indices] of atomSelection)
+        atomHits.set(group, new Set([...(atomHits.get(group) || []), ...indices]));
+      selectAtoms(atomHits);
+    } else {
+      const hits = lassoHits(points);
+      selectGroups(add ? [...selected, ...hits] : hits);
+    }
   } else {
     const rect = lassoLayer.getBoundingClientRect();
     const pick = stage.pickingControls.pick(point[0], rect.height - point[1]);
-    const group = groupAtPick(pick);
-    if (group && !group.hidden) selectGroup(group, additive || event.shiftKey);
+    const group = groupAtPick(pick), atom = atomAtPick(pick);
+    if (atom) toggleAtom(atom, additive || event.shiftKey);
+    else if (group && !group.hidden) selectGroup(group, additive || event.shiftKey);
     else if (!additive && !event.shiftKey) selectGroups([]);
   }
   stopSelection();
@@ -2668,8 +2812,9 @@ canvas.addEventListener('click', event => {
   if (event.button !== 0 || editGroup || drawMode || loadCount || optimizationPending || gesture) return;
   const rect = canvas.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
-  const group = groupAtPick(pick);
-  if (group && !group.hidden) selectGroup(group, event.shiftKey);
+  const atom = atomAtPick(pick), group = groupAtPick(pick);
+  if (atom) toggleAtom(atom, event.shiftKey);
+  else if (group && !group.hidden) selectGroup(group, event.shiftKey);
   else selectGroups([]);
 });
 canvas.addEventListener('pointermove', event => {
@@ -2758,8 +2903,10 @@ canvas.addEventListener('pointerdown', event => {
   const rect = canvas.getBoundingClientRect();
   const pick = stage.pickingControls.pick(event.clientX - rect.left, rect.bottom - event.clientY);
   const group = groupAtPick(pick);
+  const atom = atomAtPick(pick);
+  const atomMode = !!atom && !!atomSelection.get(atom.group)?.has(atom.index);
   if (group && !group.hidden)
-    objectDragCandidate = { group, x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind };
+    objectDragCandidate = { group, x: event.clientX, y: event.clientY, pointerId: event.pointerId, kind, atomMode };
 }, true);
 function pegEndpointAt(candidate, event) {
   if (!candidate.group || !candidate.pegInput || !candidate.pegGraphs) return null;
@@ -3239,12 +3386,13 @@ function startLigandOptimization(group) {
 }
 window.addEventListener('keydown', event => {
   if (event.altKey || event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
-  if ((event.key === 'Delete' || event.key === 'Backspace') && selected.size &&
-      !event.ctrlKey && !event.metaKey) {
+  // Delete (Windows, and Fn+Delete on Mac) and Backspace (the Mac "delete" key) both remove the selection.
+  if ((event.key === 'Delete' || event.key === 'Backspace') && (selected.size || atomSelection.size)) {
     event.preventDefault();
-    deleteSelectedGroups();
+    if (atomSelection.size) void deleteSelectedAtoms(); else deleteSelectedGroups();
     return;
   }
+  if (event.key === 'Escape' && atomSelection.size && !selectionMode) { event.preventDefault(); selectAtoms(new Map()); return; }
   if (event.key === 'Escape' && selectionMode) { event.preventDefault(); stopSelection(); return; }
   if (event.key === 'Escape' && (editGroup || drawMode)) { event.preventDefault(); stopEditing(); return; }
   const key = event.key.toLowerCase();

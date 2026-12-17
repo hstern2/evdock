@@ -399,13 +399,19 @@ export function evaluateTerms(x, gradient, terms, origin = null, w = weights) {
 }
 
 // Relaxes a heavy-atom ligand to ideal bond lengths and angles, keeping stereochemistry and planarity.
-export function relaxMolecule(atoms, bonds, { iterations = 1500, stereo = [] } = {}) {
+// `fixed` lists atom indices that stay exactly where they are (a dragged selection); the rest relax around them,
+// and a small `tether` keeps them near where they were so the molecule does not slide after the selection.
+export function relaxMolecule(atoms, bonds, { iterations = 1500, stereo = [], fixed = [], tether = 0 } = {}) {
   if (!atoms?.length || !bonds?.length) return atoms;
   const terms = buildTerms(atoms, bonds, stereo);
   const origin = Float64Array.from(atoms.flatMap(atom => [atom.x, atom.y, atom.z]));
   const x = origin.slice();
-  minimizeLbfgs(x, (xyz, gradient) => evaluateTerms(xyz, gradient, terms, origin),
-    { iterations, maxStep: 0.3, memory: 12,
+  const pinned = fixed.filter(i => i >= 0 && i < atoms.length);
+  minimizeLbfgs(x, (xyz, gradient) => {
+    const energy = evaluateTerms(xyz, gradient, terms, origin, tether ? { ...weights, tether } : weights);
+    for (const i of pinned) gradient[3 * i] = gradient[3 * i + 1] = gradient[3 * i + 2] = 0;
+    return energy;
+  }, { iterations, maxStep: 0.3, memory: 12,
       // Cages are soft (collective breathing and buckling modes), so they converge to a tighter tolerance.
       tolerance: curvedCageAtoms(atoms, bonds).size ? 0.01 : 0.2 });
   return atoms.map((atom, i) => ({ ...atom, x: x[3 * i], y: x[3 * i + 1], z: x[3 * i + 2] }));

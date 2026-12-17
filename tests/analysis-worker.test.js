@@ -472,3 +472,24 @@ test('ligand Optimize repairs a distorted fullerene cage, in vacuum and next to 
     assert.ok(Math.max(...radii.map(r => Math.abs(r - mean))) < 0.12, 'cage should be round again');
   }
 });
+
+test('ligand Optimize with a pinned selection keeps it fixed and relaxes the rest', () => {
+  const lines = readFileSync(new URL('./fixtures/noisy-tadalafil.sdf', import.meta.url), 'utf8').split('\n');
+  const count = +lines[3].slice(0, 3), bondCount = +lines[3].slice(3, 6);
+  const heavy = [];
+  const atoms = Array.from({ length: count }, (_, i) => { const line = lines[4 + i];
+    return { x: +line.slice(0, 10), y: +line.slice(10, 20), z: +line.slice(20, 30), element: line.slice(31, 34).trim() }; });
+  atoms.forEach((atom, i) => { if (atom.element !== 'H') heavy.push(i); });
+  const index = new Map(heavy.map((old, i) => [old, i]));
+  const bonds = Array.from({ length: bondCount }, (_, i) => { const line = lines[4 + count + i];
+    return [+line.slice(0, 3) - 1, +line.slice(3, 6) - 1, +line.slice(6, 9)]; })
+    .filter(([a, b]) => index.has(a) && index.has(b)).map(([a, b, order]) => [index.get(a), index.get(b), order]);
+  const start = heavy.map(i => atoms[i]);
+  const moved = start.map((atom, i) => i < 4 ? { ...atom, x: atom.x + 2, y: atom.y - 1 } : atom);
+  const reply = send({ type: 'optimizeLigand', id: 960, atoms: moved, bonds, targetId: null, transforms: [],
+    fixed: [0, 1, 2, 3] }).result;
+  assert.ok(reply);
+  for (let i = 0; i < 4; i++) assert.deepEqual(reply.positions[i], [moved[i].x, moved[i].y, moved[i].z]);
+  assert.ok(reply.positions.some((point, i) => i >= 4 && Math.hypot(point[0] - moved[i].x, point[1] - moved[i].y,
+    point[2] - moved[i].z) > 0.05));
+});

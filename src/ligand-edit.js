@@ -23,9 +23,10 @@ export function canChangeAtom(atoms, bonds, index, element) {
 
 function graphComponents(graph, removedAtom, removedBond) {
   const neighbors = graph.atoms.map(() => []);
-  const bonds = graph.bonds.filter(([a, b], i) => a !== removedAtom && b !== removedAtom && i !== removedBond);
+  const gone = removedAtom instanceof Set ? removedAtom : new Set(removedAtom < 0 ? [] : [removedAtom]);
+  const bonds = graph.bonds.filter(([a, b], i) => !gone.has(a) && !gone.has(b) && i !== removedBond);
   for (const [a, b] of bonds) { neighbors[a].push(b); neighbors[b].push(a); }
-  const seen = new Set(removedAtom < 0 ? [] : [removedAtom]), components = [];
+  const seen = new Set(gone), components = [];
   for (let start = 0; start < graph.atoms.length; start++) {
     if (seen.has(start)) continue;
     const indices = [start];
@@ -50,6 +51,12 @@ function graphComponents(graph, removedAtom, removedBond) {
 export function removeAtomComponents(graph, index) {
   return Number.isInteger(index) && index >= 0 && index < graph.atoms.length ?
     graphComponents(graph, index, -1) : null;
+}
+
+// Connected pieces left after deleting several atoms at once; an empty list means nothing remains.
+export function removeAtomsComponents(graph, indices) {
+  const gone = new Set([...indices].filter(i => Number.isInteger(i) && i >= 0 && i < graph.atoms.length));
+  return gone.size ? graphComponents(graph, gone, -1) : null;
 }
 
 export function removeBondComponents(graph, start, end) {

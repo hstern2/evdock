@@ -20,7 +20,6 @@ const donors = new Set(['N', 'O', 'S']);
 
 export const vdwRadius = element => vdwRadii[element] || 1.7;
 export const covalentRadius = element => covalentRadii[element] || 0.77;
-export const isMetal = element => metals.has(element);
 // True when `metal` is a metal ion and `donor` is an N, O, or S that can coordinate it.
 export const coordinatesMetal = (metal, donor) => metals.has(metal) && donors.has(donor);
 

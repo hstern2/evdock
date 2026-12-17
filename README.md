@@ -13,10 +13,11 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | Load structures | Enter a PDB ID, protein or molecule name, PubChem CID, or SMILES and press Enter. A four-character query is tried as a PDB ID first, then as a molecule. |
 | Open a file | Use the upload icon in the tool row for a PDB, CIF, mmCIF, or SDF file. Loading returns to Move. |
 | Export PDB | Use the download icon beside Upload to save all visible objects at their current positions as one PDB. |
-| Select / move | Click an object in the canvas or left list to select only it; Shift-click to add or remove objects. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear selection. |
-| Lasso selection | Choose Lasso, then drag a loop around objects. Shift adds to the selection. Move returns when you release. |
-| Box selection | Choose Box select, then drag a rectangle around objects. Shift adds to the selection. Move returns when you release. |
-| Delete objects | Select objects, then press Delete or Backspace. Undo restores the whole deletion. |
+| Select / move | Click a protein or a name in the left list to select that whole object; click a ligand atom to select just that atom. Shift-click adds or removes. Left drag rotates; right, Ctrl, or Shift drag translates. Click empty canvas to clear. |
+| Move part of a ligand | Select atoms (click, Lasso or Box), then drag one of them. Only the selected atoms move, rigidly; on release they stay put and the rest of the molecule relaxes around them. Undo reverts the whole move. Dragging an unselected atom moves the whole molecule. |
+| Lasso selection | Choose Lasso, then drag a loop. Ligand atoms inside it are selected; if there are none, whole proteins are. Shift adds. Move returns when you release. |
+| Box selection | Same as Lasso, with a rectangle. |
+| Delete selection | Press Delete or Backspace (the Mac delete key) to remove selected objects or ligand atoms. Deleting atoms can split a molecule. Undo restores it. |
 | Move the view | Drag empty canvas with the same controls. Scroll to zoom. |
 | Protein surface | Each protein displays a transparent surface, built once in a browser worker. |
 | Change an atom | Choose C, N, O, S, F, Cl, Br, P, or I; click an atom to change it. Click empty canvas to start a molecule with that atom. |
@@ -75,10 +76,10 @@ Requires a WebGL browser with module workers (Chrome 80+, Firefox 114+, Safari 1
 | B | Bond |
 | E | Eraser |
 | C, N, O, S, F, P, I | Choose that atom tool (Cl and Br: click only) |
-| Delete or Backspace | Delete selected objects |
+| Delete or Backspace | Delete the selection |
 | Ctrl/⌘ Z | Undo |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo |
 | Home or Ctrl/⌘ Home in viewer | Fit view |
-| Escape | Return to Move |
+| Escape | Return to Move; clear an atom selection |
 
 Text fields keep their normal editing shortcuts.

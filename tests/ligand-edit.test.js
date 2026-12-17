@@ -229,3 +229,14 @@ test('cycling S-O bonds on a drawn sulfone keeps both oxygens apart', () => {
     atoms = relaxed; bonds = next.bonds;
   }
 });
+
+test('removing several atoms at once leaves the connected pieces', async () => {
+  const { removeAtomsComponents } = await import('../src/ligand-edit.js');
+  const graph = { atoms: Array.from({ length: 6 }, () => ({ element: 'C' })), lines: ['a', 'b', 'c', 'd', 'e', 'f'],
+    bonds: [[0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1]] };
+  const parts = removeAtomsComponents(graph, new Set([2, 5]));
+  assert.deepEqual(parts.map(part => part.lines), [['a', 'b'], ['d', 'e']]);
+  assert.deepEqual(parts[0].bonds, [[0, 1, 1]]);
+  assert.deepEqual(removeAtomsComponents(graph, [0, 1, 2, 3, 4, 5]), []);
+  assert.equal(removeAtomsComponents(graph, []), null);
+});

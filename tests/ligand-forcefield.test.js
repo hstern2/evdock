@@ -63,3 +63,14 @@ test('designated stereo is restored even when the current geometry has the centr
   const restored = relaxMolecule(mirrored, bonds, { stereo: [[0, 1, 7, 8, sign]] });
   assert.equal(Math.sign(volume(restored)), sign, 'designated handedness not restored');
 });
+
+test('pinned atoms stay exactly where they are while the rest relaxes around them', () => {
+  const { atoms, bonds } = molecule();
+  // Rotate and translate the nitrile arm (atoms 5, 6) away from its bonded partner, as a drag would.
+  const moved = atoms.map((atom, i) => i === 5 || i === 6 ? { ...atom, x: atom.x + 1.5, y: atom.y + 1.2, z: atom.z - 0.8 } : atom);
+  const relaxed = relaxMolecule(moved, bonds, { fixed: [5, 6] });
+  for (const i of [5, 6]) for (const axis of ['x', 'y', 'z']) assert.equal(relaxed[i][axis], moved[i][axis]);
+  const length = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  assert.ok(Math.abs(length(relaxed[3], relaxed[5]) - 1.46) < 0.08, `C3-C5 is ${length(relaxed[3], relaxed[5])}`);
+  assert.ok(relaxed.some((atom, i) => ![5, 6].includes(i) && length(atom, moved[i]) > 0.2));
+});

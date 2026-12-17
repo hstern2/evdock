@@ -374,6 +374,52 @@ function score(message) {
   self.postMessage({ type: 'score', revision: message.revision, fast: message.fast, transforms: message.transforms, pairs });
 }
 
+const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+// True when a remembered stereocentre has the opposite handedness to the one recorded for it.
+function hasInvertedStereo(atoms, designated) {
+  return designated.some(([j, a, b, c, sign]) => {
+    if (![j, a, b, c].every(index => atoms[index])) return false;
+    const [u, v, w] = [a, b, c].map(index => [atoms[index].x - atoms[j].x, atoms[index].y - atoms[j].y,
+      atoms[index].z - atoms[j].z]);
+    return sign * (u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) +
+      u[2] * (v[0] * w[1] - v[1] * w[0])) < 0;
+  });
+}
+// Whole-ligand Optimize: repair strongly distorted input, then relax alone or refine against nearby objects.
+// Returns { positions } or null when nothing needs to move.
+function optimizeWholeLigand(message, designated) {
+  const { atoms, bonds } = message;
+  const projected = planarizeSp2Geometry(atoms, bonds);
+  // A looser pass only detects strongly non-planar input; its result is not used as geometry.
+  const distorted = planarizeSp2Geometry(atoms, bonds, 1).some((atom, i) => moved(atom, atoms[i]) > 0.05);
+  const needsInternalRelax = distorted || hasInvertedStereo(atoms, designated) || cageDistortion(atoms, bonds) > 0.2 ||
+    hasDistortedAromaticBonds(projected, bonds) ||
+    message.relaxInternal && atoms.length <= 24 && hasDistortedBondLengths(projected, bonds);
+  // Relaxing from the original input (not the planarized copy) keeps a second click a no-op.
+  const start = needsInternalRelax ? relaxMolecule(atoms, bonds, { stereo: designated }) : projected;
+  const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
+  for (const atom of atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
+    bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
+    bounds[axis][1] = Math.max(bounds[axis][1], value + 26);
+  }
+  const environment = message.transforms.flatMap(item => {
+    const group = groups.get(item.id);
+    return group && item.id !== message.id ? worldPoints(group, item.matrix)
+      .filter(atom => atom.x >= bounds[0][0] && atom.x <= bounds[0][1] &&
+        atom.y >= bounds[1][0] && atom.y <= bounds[1][1] &&
+        atom.z >= bounds[2][0] && atom.z <= bounds[2][1])
+      .map(atom => ({ ...atom, groupId: item.id, groupType: group.type })) : [];
+  });
+  const { tick } = progressReporter(message.revision);
+  let result = environment.length ? refineLigand(start, bonds, environment, message.targetId,
+    message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick, designated) :
+    { positions: (needsInternalRelax ? start : relaxMolecule(atoms, bonds, { stereo: designated }))
+      .map(atom => [atom.x, atom.y, atom.z]) };
+  if (!result && start.some((atom, i) => moved(atom, atoms[i]) > 0.01))
+    result = { positions: start.map(atom => [atom.x, atom.y, atom.z]) };
+  const unchanged = result?.positions?.every(([x, y, z], i) => moved({ x, y, z }, atoms[i]) < 0.01);
+  return unchanged ? null : result;
+}
 self.onmessage = event => {
   const message = event.data;
   if (message.type === 'add') {
@@ -399,51 +445,15 @@ self.onmessage = event => {
     }
   }
   if (message.type === 'optimizeLigand') {
-    const projected = planarizeSp2Geometry(message.atoms, message.bonds);
-    // A looser pass only detects strongly non-planar input; its result is not used as geometry.
-    const distorted = planarizeSp2Geometry(message.atoms, message.bonds, 1).some((atom, i) =>
-      Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
-        atom.z - message.atoms[i].z) > 0.05);
     const designated = message.stereo || [];
-    const invertedStereo = designated.some(([j, a, b, c, sign]) => {
-      const at = index => message.atoms[index];
-      if (![j, a, b, c].every(at)) return false;
-      const u = [at(a).x - at(j).x, at(a).y - at(j).y, at(a).z - at(j).z];
-      const v = [at(b).x - at(j).x, at(b).y - at(j).y, at(b).z - at(j).z];
-      const w = [at(c).x - at(j).x, at(c).y - at(j).y, at(c).z - at(j).z];
-      return sign * (u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) +
-        u[2] * (v[0] * w[1] - v[1] * w[0])) < 0;
-    });
-    const needsInternalRelax = distorted || invertedStereo || cageDistortion(message.atoms, message.bonds) > 0.2 || hasDistortedAromaticBonds(projected, message.bonds) ||
-      message.relaxInternal && message.atoms.length <= 24 &&
-      hasDistortedBondLengths(projected, message.bonds);
-    const planarAtoms = needsInternalRelax ?
-      relaxMolecule(message.atoms, message.bonds, { stereo: designated }) : projected;
-    const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
-    for (const atom of message.atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
-      bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
-      bounds[axis][1] = Math.max(bounds[axis][1], value + 26);
+    let result;
+    if (message.fixed?.length) {
+      // A dragged atom selection stays put; the rest snaps back to ideal geometry around it.
+      const relaxed = relaxMolecule(message.atoms, message.bonds, { stereo: designated, fixed: message.fixed, tether: 0.05 });
+      result = { positions: relaxed.map(atom => [atom.x, atom.y, atom.z]) };
+    } else {
+      result = optimizeWholeLigand(message, designated);
     }
-    const environment = message.transforms.flatMap(item => {
-      const group = groups.get(item.id);
-      return group && item.id !== message.id ? worldPoints(group, item.matrix)
-        .filter(atom => atom.x >= bounds[0][0] && atom.x <= bounds[0][1] &&
-          atom.y >= bounds[1][0] && atom.y <= bounds[1][1] &&
-          atom.z >= bounds[2][0] && atom.z <= bounds[2][1])
-        .map(atom => ({ ...atom, groupId: item.id, groupType: group.type })) : [];
-    });
-    const { tick } = progressReporter(message.revision);
-    let result = environment.length ? refineLigand(planarAtoms, message.bonds, environment, message.targetId,
-      message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick, designated) :
-      { positions: (needsInternalRelax ? planarAtoms : relaxMolecule(message.atoms, message.bonds, { stereo: designated }))
-        .map(atom => [atom.x, atom.y, atom.z]) };
-    if (!result && planarAtoms.some((atom, i) =>
-      Math.hypot(atom.x - message.atoms[i].x, atom.y - message.atoms[i].y,
-        atom.z - message.atoms[i].z) > 0.01))
-      result = { positions: planarAtoms.map(atom => [atom.x, atom.y, atom.z]) };
-    if (result?.positions?.every((point, i) =>
-      Math.hypot(point[0] - message.atoms[i].x, point[1] - message.atoms[i].y,
-        point[2] - message.atoms[i].z) < 0.01)) result = null;
     self.postMessage({ type: message.type, revision: message.revision, id: message.id, result });
   }
   if (message.type === 'addLigandAtom') {
