@@ -57,6 +57,13 @@ npm run build
 
 Open the URL printed by Streamlit. Run `npm run build` again after changing the JavaScript.
 
+## Deploy (appserver)
+
+EvDock runs as the `evdock` systemd service on `appserver`, bound to localhost:8501. To view it: `ssh -L 8501:localhost:8501 appserver`, then open http://localhost:8501.
+
+- First time, on the server: `deploy/setup.sh`
+- After changes, from your laptop: `deploy/push.sh` (pushes, then pulls, rebuilds and restarts on the server)
+
 ## Develop and test
 
 ```bash
