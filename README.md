@@ -29,7 +29,7 @@ Load `7AMA` to get two protein chains and a ligand. Drag a chain and watch its c
 | Molecule info | Click ⓘ beside a ligand for immediate formula, average MW, atom counts, and formal charge where the graph supports them. PubChem properties and a Wikipedia link appear when available. Drawn molecules acquire matching PubChem names after a short pause; manual renames stay fixed. |
 | Inspect / refine | Contacts and clashes update as structures move. Ligand counts and **Optimize** appear in the object list. The lower list shows only protein pairs, with **Optimize**, estimated PRODIGY ΔG, and buried surface area. Hover a protein pair in either the list or the 3D contact display to highlight it in both places. |
 
-New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Flat aromatic rings and sp² centers stay planar; curved carbon cages keep their shape. Ligand Optimize relaxes geometry when the ligand is alone and refines its pose among other objects. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. PDB ligands show their source, residue code, chain, and residue number; drawn molecules start as molecule 1, molecule 2, etc., then acquire a PubChem name when matched. Deleted molecule numbers are reused. Double-click a name to rename it. Show/hide, delete, undo/redo, and Fit view are in the left pane.
+New atoms, changed atoms, rings, and groups relax bond lengths, angles, and local sterics as they are drawn. Flat aromatic rings and sp² centers stay planar; curved carbon cages keep their shape. Ligand **Optimize** is a quick local cleanup, not a careful force field: it uses an implicit-hydrogen model, adds no torsion terms beyond ring planarity and E/Z, and one click reaches a local minimum (a second click changes nothing). Alone, a ligand is relaxed with a port of the AMSR geometry restraints. Near other objects, it is refined in place against them. Tetrahedral carbon handedness is remembered from load or drawing and restored, and distorted fullerene cages are repaired. Protein **Optimize** moves chains as rigid bodies with a progress bar. Joining molecules moves the second molecule as a rigid unit. Scores and refinements are local estimates. PDB ligands show their source, residue code, chain, and residue number; drawn molecules start as molecule 1, molecule 2, etc., then acquire a PubChem name when matched. Deleted molecule numbers are reused. Double-click a name to rename it. Show/hide, delete, undo/redo, and Fit view are in the left pane.
 
 Contact counts include all typed interaction sites, all drawn as lightweight lines. Clash counts group overlaps at a site; dense clashes show representative X marks. The legend uses the same colors and dash or dot patterns as the interface marks; solid sticks show residues. Two single-oxygen molecules at contact distance are shown as an H-bond candidate.
 
@@ -56,6 +56,15 @@ npm run build
 
 Open the URL printed by Streamlit. Run `npm run build` again after changing the JavaScript.
 
+## Develop and test
+
+```bash
+npm test                          # unit and worker tests
+npm run build && npm run smoke    # headless-Chrome check (set CHROME if not found)
+```
+
+Requires a WebGL browser with module workers (Chrome 80+, Firefox 114+, Safari 15.4+), on a laptop or desktop.
+
 ## Shortcuts
 
 | Keys | Action |
@@ -65,7 +74,7 @@ Open the URL printed by Streamlit. Run `npm run build` again after changing the 
 | L | Lasso |
 | B | Bond |
 | E | Eraser |
-| C, N, O, S, F, P, I | Choose that atom tool |
+| C, N, O, S, F, P, I | Choose that atom tool (Cl and Br: click only) |
 | Delete or Backspace | Delete selected objects |
 | Ctrl/⌘ Z | Undo |
 | Ctrl/⌘ Y or Ctrl/⌘ Shift Z | Redo |
