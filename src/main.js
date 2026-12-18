@@ -381,6 +381,7 @@ function hoverPpi(key, groupsForPair, source) {
     group.row?.classList.toggle('hovered', !editGroup && !drawMode && isHoveredGroup(group));
   }
   updatePpiHoverStyles();
+  refreshRevealedContacts();
 }
 function groupColor(group) {
   if (selected.has(group)) return isHoveredGroup(group) ? selectedHoverColor : selectionColor;
@@ -551,6 +552,7 @@ function hoverGroup(group) {
   }
   updatePpiHoverStyles();
   updatePointerCursor();
+  refreshRevealedContacts();
 }
 function updateAtomMarks() {
   for (const group of [...atomSelection.keys()]) if (!groups.includes(group)) atomSelection.delete(group);
@@ -848,6 +850,12 @@ $('distances').addEventListener('change', event => {
     positionClashMarkers();
   }
 });
+// Thinned-out contact lines are drawn while their protein pair, or a ligand they involve, is hovered.
+const revealsLine = line => hoveredPpi?.key === line.pair ||
+  hovered?.type === 'ligand' && (hovered === line.groupA || hovered === line.groupB);
+function refreshRevealedContacts() {
+  if (overlayLines.some(line => line.winnowed)) updateOverlayPositions();
+}
 function updateOverlayPositions() {
   const a = new Vector3(), b = new Vector3(), start = new Vector3(), end = new Vector3();
   const activeResidues = new Set();
@@ -863,7 +871,7 @@ function updateOverlayPositions() {
     a.copy(line.localA).applyMatrix4(line.groupA.component.matrix);
     b.copy(line.localB).applyMatrix4(line.groupB.component.matrix);
     const cutoff = contactCutoffs[line.kind] || 5.8;
-    if (a.distanceToSquared(b) > cutoff * cutoff) {
+    if (line.winnowed && !revealsLine(line) || a.distanceToSquared(b) > cutoff * cutoff) {
       contactPositions.fill(0, line.markStart * 6, (line.markStart + line.parts.length) * 6);
       continue;
     }
@@ -1800,7 +1808,7 @@ function renderInterfaces(pairs) {
     title.title = title.textContent;
     const values = document.createElement('span');
     values.textContent = `${markText(pair.contacts, 'contact')} · ${markText(pair.clashes, 'clash')}`;
-    values.title = 'All typed contacts are drawn; dense clashes show representative X marks';
+    values.title = 'The strongest contact of each residue is drawn; hover to show all of them. Dense clashes show representative X marks';
     const header = document.createElement('div');
     header.className = 'interface-head';
     const button = document.createElement('button');
@@ -1840,6 +1848,7 @@ function renderInterfaces(pairs) {
     const inverseA = inverseById.get(line.aGroup), inverseB = inverseById.get(line.bGroup);
     if (!groupA || !groupB || !inverseA || !inverseB) return [];
     return [{ groupA, groupB, kind: line.kind, aResidue: line.aResidue, bResidue: line.bResidue,
+      winnowed: line.shown === false, pair: ppiKey(line.aGroup, line.bGroup),
       localA: new Vector3(...line.a).applyMatrix4(inverseA),
       localB: new Vector3(...line.b).applyMatrix4(inverseB) }];
   });
@@ -2142,7 +2151,7 @@ function renderGroups() {
       const details = document.createElement('div');
       details.className = 'group-ligand-info';
       const values = document.createElement('span');
-      values.title = 'All typed contacts are drawn; dense clashes show representative X marks';
+      values.title = 'The strongest contact of each residue is drawn; hover to show all of them. Dense clashes show representative X marks';
       const button = document.createElement('button');
       button.className = 'pair-optimize';
       button.innerHTML = optimizeIcon;

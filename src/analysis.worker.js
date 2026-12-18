@@ -5,6 +5,7 @@ import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
 import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
+import { winnowLines } from './contact-winnow.js';
 import { cageDistortion, relaxMolecule } from './ligand-forcefield.js';
 import { coordinatesMetal, vdwRadius as radius } from './elements.js';
 
@@ -318,7 +319,7 @@ function pairScore(a, b, gridA, gridB, groupA, groupB, fast = false) {
     }
   }
   const aromatic = aromaticFeatures(groupA, groupB, a, b, contacts);
-  const lines = [...contacts.values()].filter(line => line.kind && line.kind !== 'clash').concat(aromatic);
+  const lines = winnowLines([...contacts.values()].filter(line => line.kind && line.kind !== 'clash').concat(aromatic));
   const sites = [...clashSites.values()].sort((a, b) => b.overlap - a.overlap).slice(0, 64);
   if (!proteinPair || fast) return { contacts: lines.length, clashes: clashSites.size, bsa: null, affinity: null,
     clashSites: sites, lines };
