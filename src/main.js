@@ -1,6 +1,6 @@
 import * as NGL from 'ngl';
 import { Vector3, Quaternion, CylinderGeometry, SphereGeometry, MeshBasicMaterial, InstancedMesh, Matrix4, Color,
-  DynamicDrawUsage } from 'three';
+  DynamicDrawUsage, InstancedBufferAttribute } from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -13,6 +13,7 @@ import { parsePdb } from './pdb.js';
 import { scenePdb } from './pdb-export.js';
 import { isReadableName, localMoleculeInfo, lookupMolecule, moleculeKey } from './molecule-info.js';
 import { contactColors, contactStyles } from './contact-styles.js';
+import { patchContactShader } from './contact-lines.js';
 import moleculeNamesText from './molecule-names.txt?raw';
 import './style.css';
 
@@ -22,9 +23,8 @@ const ringLabels = { phenyl: 'Phenyl', cyclopentyl: 'Cyclopentane', cyclohexyl: 
   thiophene: 'Thiophene', piperidine: 'Piperidine', morpholine: 'Morpholine' };
 const optimizeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 10.5-10.5"/><path d="m13 8 3 3"/><path d="M18 3v4M16 5h4M20 12v3M18.5 13.5h3M8 3v3M6.5 4.5h3"/></svg>';
 const contactLegend = Object.entries(contactStyles).map(([kind, style]) => {
-  const marks = style.parts.map(([from, to]) =>
-    `<line x1="${2 + 32 * from}" x2="${2 + 32 * to}" y1="6" y2="6"/>`).join('');
-  return `<span title="${kind === 'hbond' ? 'Chemical-role and distance candidate; explicit H geometry when available' : kind === 'salt' ? 'Distance-based candidate' : style.label}"><svg viewBox="0 0 36 12" aria-hidden="true" stroke="${style.color}">${marks}</svg>${style.label}</span>`;
+  const { on, period, width } = style.mark;
+  return `<span title="${kind === 'hbond' ? 'Inferred from donor/acceptor roles and distance; uses hydrogen positions when present' : kind === 'salt' ? 'Distance-based candidate' : style.label}"><svg viewBox="0 0 36 12" aria-hidden="true" stroke="${style.color}"><line x1="3" x2="33" y1="6" y2="6" stroke-width="${width}" stroke-dasharray="${on || 0.01} ${period - (on || 0.01)}"/></svg>${style.label}</span>`;
 }).join('');
 
 document.getElementById('app').innerHTML = [
@@ -226,9 +226,16 @@ const contactCutoffs = { cationPi: 6.2, piStack: 5.8, hydrophobic: 4.3, hbond: 3
   salt: 4.3, metal: 3.3, polar: 4.3 };
 const contactGeometry = new LineSegmentsGeometry();
 const contactMesh = new LineSegments2(contactGeometry,
-  new LineMaterial({ vertexColors: true, transparent: true, opacity: 0.9, linewidth: 1.8,
+  new LineMaterial({ vertexColors: true, transparent: true, opacity: 0.9, linewidth: 4,
     depthTest: true, depthWrite: false }));
 let contactPositions = new Float32Array(0), contactColorData = new Float32Array(0);
+let contactDashData = new Float32Array(0);
+const contactPixelRatio = { value: 1 };
+patchContactShader(contactMesh.material, contactPixelRatio);
+// LineSegments2 sets the material's resolution (CSS pixels) itself; the mark shader also needs the pixel ratio.
+function sizeContactPixels() {
+  contactPixelRatio.value = stage.viewer.renderer.getPixelRatio();
+}
 function sizeContactGeometry(marks) {
   const needed = marks * 6;
   if (contactPositions.length < Math.max(needed, 6)) {
@@ -236,6 +243,8 @@ function sizeContactGeometry(marks) {
     contactGeometry.dispose();
     contactPositions = new Float32Array(capacity);
     contactColorData = new Float32Array(capacity);
+    contactDashData = new Float32Array(capacity / 2);
+    contactGeometry.setAttribute('instanceDash', new InstancedBufferAttribute(contactDashData, 3));
     contactGeometry.setPositions(contactPositions);
     contactGeometry.setColors(contactColorData);
     contactGeometry.attributes.instanceStart.data.setUsage(DynamicDrawUsage);
@@ -245,8 +254,7 @@ function sizeContactGeometry(marks) {
 }
 sizeContactGeometry(0);
 contactMesh.frustumCulled = false;
-contactMesh.material.resolution.set(canvas.width,
-  canvas.height);
+sizeContactPixels();
 stage.viewer.translationGroup.add(contactMesh);
 let pegPreviewAtoms = new InstancedMesh(new SphereGeometry(0.2, 8, 6),
   new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthTest: false,
@@ -357,13 +365,10 @@ function isHoveredGroup(group) {
   return isGroupHovered(group, hovered, hoveredPpi);
 }
 function setContactColor(line, color) {
-  const { r, g, b } = color;
-  for (let part = 0; part < line.parts.length; part++) {
-    const offset = (line.markStart + part) * 6;
-    contactColorData[offset] = contactColorData[offset + 3] = r;
-    contactColorData[offset + 1] = contactColorData[offset + 4] = g;
-    contactColorData[offset + 2] = contactColorData[offset + 5] = b;
-  }
+  const { r, g, b } = color, offset = line.mark * 6;
+  contactColorData[offset] = contactColorData[offset + 3] = r;
+  contactColorData[offset + 1] = contactColorData[offset + 4] = g;
+  contactColorData[offset + 2] = contactColorData[offset + 5] = b;
 }
 function updatePpiHoverStyles() {
   for (const [key, card] of ppiCards) {
@@ -678,8 +683,7 @@ fitFrame();
 try { window.parent.addEventListener('resize', fitFrame); } catch {}
 new ResizeObserver(() => {
   stage.handleResize();
-  contactMesh.material.resolution.set(canvas.width,
-    canvas.height);
+  sizeContactPixels();
   positionClashMarkers(); positionDistanceLabels(); positionEditPreview();
 }).observe(document.body);
 stage.viewerControls.signals.changed.add(() => { positionClashMarkers(); positionDistanceLabels(); positionEditPreview(); });
@@ -865,27 +869,18 @@ function updateOverlayPositions() {
     line.visible = false;
     line.drawn = false;
     if (!visibleGroupSet.has(line.groupA) || !visibleGroupSet.has(line.groupB)) {
-      contactPositions.fill(0, line.markStart * 6, (line.markStart + line.parts.length) * 6);
+      contactPositions.fill(0, line.mark * 6, line.mark * 6 + 6);
       continue;
     }
     a.copy(line.localA).applyMatrix4(line.groupA.component.matrix);
     b.copy(line.localB).applyMatrix4(line.groupB.component.matrix);
     const cutoff = contactCutoffs[line.kind] || 5.8;
     if (line.winnowed && !revealsLine(line) || a.distanceToSquared(b) > cutoff * cutoff) {
-      contactPositions.fill(0, line.markStart * 6, (line.markStart + line.parts.length) * 6);
+      contactPositions.fill(0, line.mark * 6, line.mark * 6 + 6);
       continue;
     }
-    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-    for (let part = 0; part < line.parts.length; part++) {
-      const [from, to] = line.parts[part];
-      const offset = (line.markStart + part) * 6;
-      contactPositions[offset] = a.x + dx * from;
-      contactPositions[offset + 1] = a.y + dy * from;
-      contactPositions[offset + 2] = a.z + dz * from;
-      contactPositions[offset + 3] = a.x + dx * to;
-      contactPositions[offset + 4] = a.y + dy * to;
-      contactPositions[offset + 5] = a.z + dz * to;
-    }
+    a.toArray(contactPositions, line.mark * 6);
+    b.toArray(contactPositions, line.mark * 6 + 3);
     line.drawn = true;
     if ($('distances').checked && i < DISTANCE_LIMIT) {
       line.visible = true;
@@ -1892,15 +1887,15 @@ function renderInterfaces(pairs) {
     $('clash-markers').append(marker);
     clashMarkers.push(marker);
   }
-  let markCount = 0;
-  for (const line of overlayLines) {
-    line.markStart = markCount;
-    line.parts = contactStyles[line.kind].parts;
-    markCount += line.parts.length;
-  }
-  sizeContactGeometry(markCount);
+  sizeContactGeometry(overlayLines.length);
+  overlayLines.forEach((line, i) => {
+    const { on, period, width } = contactStyles[line.kind].mark;
+    line.mark = i;
+    contactDashData.set([on, period, width], i * 3);
+  });
+  contactGeometry.attributes.instanceDash.needsUpdate = true;
   contactMesh.material.opacity = overlayLines.length > 700 ? 0.5 : overlayLines.length > 250 ? 0.67 : 0.9;
-  for (const line of overlayLines) setContactColor(line, new Color(contactColors[line.kind]));
+  for (const line of overlayLines) setContactColor(line, new Color(contactColors[line.kind]).convertLinearToSRGB());
   contactGeometry.attributes.instanceColorStart.data.needsUpdate = true;
   const residuesByGroup = new Map();
   for (const line of [...overlayLines, ...overlayClashes]) {
