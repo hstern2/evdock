@@ -1,6 +1,11 @@
 // Roles describe plausible hydrogen-bond partners under conventional protonation.
 // Missing or ambiguous chemistry is deliberately left untyped.
 const standard = new Set('ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL'.split(' '));
+// Protonation-state aliases map onto their parent residue. Common modified residues keep a standard backbone
+// but have no typed side chain; anything else (UNK, unknown caps) stays untyped.
+const aliases = { HID: 'HIS', HIE: 'HIS', HIP: 'HIS', HSD: 'HIS', HSE: 'HIS', HSP: 'HIS', CYX: 'CYS', CYM: 'CYS',
+  ASH: 'ASP', GLH: 'GLU', LYN: 'LYS' };
+const modified = new Set('MSE SEP TPO PTR CSO OCS KCX MLY HYP PCA'.split(' '));
 const donors = { ARG: ['NE', 'NH1', 'NH2'], ASN: ['ND2'], GLN: ['NE2'], LYS: ['NZ'], TRP: ['NE1'] };
 const acceptors = { ASN: ['OD1'], ASP: ['OD1', 'OD2'], GLN: ['OE1'], GLU: ['OE1', 'OE2'] };
 const hydroxyl = { SER: 'OG', THR: 'OG1', TYR: 'OH' };
@@ -38,27 +43,35 @@ export function prepareHbondRoles(group) {
     const links = adjacency[i], hs = links.filter(([j]) => hydrogen(atoms[j])).map(([j]) => j);
     const heavy = links.filter(([j]) => !hydrogen(atoms[j]));
     let donor = false, acceptor = false;
-    const { resName, atomName, element, formalCharge } = atom;
-    if (group.type === 'protein' && standard.has(resName)) {
+    const { atomName, element, formalCharge } = atom;
+    const resName = aliases[atom.resName] || atom.resName;
+    const backboneOnly = group.type === 'protein' && modified.has(resName);
+    if (group.type === 'protein' && (standard.has(resName) || backboneOnly)) {
       if (element === 'N') {
+        if (backboneOnly && atomName !== 'N') return [null];
         donor = atomName === 'N' && resName !== 'PRO' || !!donors[resName]?.includes(atomName);
         // Histidine tautomer and proline terminal protonation require explicit H.
-        if (resName === 'HIS' && ['ND1', 'NE2'].includes(atomName) || atomName === 'N' && resName === 'PRO')
+        // An unprotonated histidine nitrogen accepts.
+        if (resName === 'HIS' && ['ND1', 'NE2'].includes(atomName)) {
           donor = hs.length > 0;
+          acceptor = !donor;
+        } else if (atomName === 'N' && resName === 'PRO') donor = hs.length > 0;
       } else {
-        acceptor = ['O', 'OXT'].includes(atomName) || !!acceptors[resName]?.includes(atomName);
+        acceptor = ['O', 'OXT'].includes(atomName) || !backboneOnly && !!acceptors[resName]?.includes(atomName);
         // Explicit H leaves neutral side-chain hydroxyls able to accept.
-        if (hydroxyl[resName] === atomName) donor = acceptor = true;
+        if (!backboneOnly && hydroxyl[resName] === atomName) donor = acceptor = true;
         // Preserve donor-only treatment of other explicitly protonated acceptor oxygens.
         else if (acceptor && hs.length) { donor = true; acceptor = false; }
       }
       if (formalCharge > 0) acceptor = false;
       if (formalCharge < 0) donor = false;
     } else if (group.type === 'ligand') {
-      // Named waters and the editor's neutral standalone oxygen convention.
+      // A single-oxygen ligand is water-like: with bond data when it is neutral with at most two H and no heavy
+      // neighbours, and without bond data (PDB-sourced, or an SDF whose store no longer matches) whatever its name,
+      // as before. Named waters always qualify.
       if (element === 'O' && heavyCount === 1 && !formalCharge &&
           (group.chemistryBonds && formalCharge === 0 && hs.length <= 2 && links.length === hs.length ||
-           ['HOH', 'WAT', 'DOD'].includes(resName || atom.residue))) {
+           !group.chemistryBonds || ['HOH', 'WAT', 'DOD'].includes(atom.resName || atom.residue))) {
         donor = acceptor = true;
       } else if (group.chemistryBonds && Number.isInteger(formalCharge) &&
           links.length && links.every(([, order]) => [1, 2, 3, 4].includes(order))) {

@@ -110,9 +110,21 @@ test('untyped ligand uses explicit donor H/D only, and rejects a misdirected don
 
 test('water convention and unknown oxygen are distinguished; H-bond beats closer carbon contact', () => {
   assert.deepEqual(kinds(carbonyl, ligand([atom(0, 'O', 'MOL', 'O', 0, 0)], [])), ['hbond']);
-  assert.deepEqual(kinds(carbonyl, ligand([atom(0, 'O', 'MOL', 'O')])), ['polar']);
+  // Without bond data a lone oxygen is water-like whatever its name; with bond data it must be neutral and unbonded.
+  assert.deepEqual(kinds(carbonyl, ligand([atom(0, 'O', 'MOL', 'O')])), ['hbond']);
+  assert.deepEqual(kinds(carbonyl, ligand([atom(0, 'O', 'MOL', 'O', 0, -1)], [])), ['polar']);
   const a = protein(atom(0, 'N', 'ALA', 'N'), atom(0, 'C', 'ALA', 'CA', 5));
   const b = protein(atom(3.4, 'O', 'GLY', 'O'), atom(3, 'C', 'GLY', 'CA', 5));
   const result = pair(a, b);
   assert.deepEqual(result.lines.map(line => [line.kind, line.shown]), [['hbond', true]]);
+});
+
+test('histidine nitrogens, aliases, modified-residue backbones keep H-bond roles', () => {
+  assert.deepEqual(kinds(protein(atom(3, 'N', 'HIS', 'NE2')), backbone), ['hbond']);
+  assert.deepEqual(kinds(protein(atom(3, 'N', 'HID', 'ND1')), backbone), ['hbond']);
+  assert.deepEqual(kinds(protein(atom(0, 'N', 'HIS', 'NE2')), carbonyl), ['polar']);
+  assert.deepEqual(kinds(protein(atom(0, 'N', 'MSE', 'N')), carbonyl), ['hbond']);
+  assert.deepEqual(kinds(protein(atom(3, 'O', 'MSE', 'O')), backbone), ['hbond']);
+  assert.deepEqual(kinds(protein(atom(0, 'N', 'MSE', 'NZ')), carbonyl), ['polar']);
+  assert.deepEqual(kinds(protein(atom(0, 'N', 'UNK', 'N')), carbonyl), ['polar']);
 });
