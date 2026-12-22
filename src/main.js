@@ -272,7 +272,16 @@ stickMesh.frustumCulled = false;
 stage.viewer.translationGroup.add(stickMesh);
 const stickOwners = [];
 const history = [];
-const colors = ['#4c83ad', '#b57c48', '#5c9571', '#866cac'];
+// One muted hue per protein chain: a mid tone for the backbone trace, a deep one for stick carbons
+// and a pale one for the surface.
+const chainColors = [
+  { trace: '#7f9db9', carbon: '#46627c', surface: '#a9c2d8' }, // slate blue
+  { trace: '#c0a382', carbon: '#846444', surface: '#dbc5a6' }, // sand
+  { trace: '#8dab94', carbon: '#506f5b', surface: '#b0ccb6' }, // sage
+  { trace: '#a993b3', carbon: '#6e5779', surface: '#c8b5d1' }, // mauve
+  { trace: '#bd9295', carbon: '#825458', surface: '#d9b7b9' }, // rose
+  { trace: '#79aaaa', carbon: '#3f6d6e', surface: '#a6cccc' }  // teal
+];
 const selectionColor = '#b38a5c';
 const selectedHoverColor = '#c3a274';
 // Atom-level selection inside ligands (group -> Set of atom indices); exclusive with whole-object selection.
@@ -505,7 +514,9 @@ function renderMoleculeInfo(group, panel) {
   });
 }
 function stickColor(group, element) {
-  return new Color(heteroColors[element] || groupColor(group)).convertLinearToSRGB();
+  let color = heteroColors[element] || groupColor(group);
+  if (color === group.baseColor) color = chainColors[group.paletteSlot].carbon;
+  return new Color(color).convertLinearToSRGB();
 }
 function colorGroup(group) {
   if (!group?.representation) return;
@@ -2224,7 +2235,7 @@ async function mountGroup(group, add = true) {
   try {
     group.component.setPosition(group.center);
     if (group.trace) {
-      group.baseColor = colors[group.paletteSlot];
+      group.baseColor = chainColors[group.paletteSlot].trace;
       group.representation = group.component.addRepresentation('tube', { color: group.baseColor, quality: 'medium', radiusType: 'size', radius: 0.18, radiusScale: 1 });
       const trace = group.atoms.filter(atom => atom.atomName === 'CA' || atom.atomName === 'P' || atom.atomName === "C4'");
       group.fitAtoms = trace.length ? trace : group.atoms;
@@ -2286,9 +2297,6 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
   if (format === 'sdf') parsed[0].nglStructure = structure;
   const source = ++sourceCount;
   const existing = [...groups];
-  const usedColors = new Set(groups.map(group => group.paletteSlot));
-  const paletteSlot = colors.findIndex((_, index) => !usedColors.has(index));
-  const colorSlot = paletteSlot >= 0 ? paletteSlot : new Set(groups.map(group => group.source)).size % colors.length;
   const added = [];
   try {
     for (const group of parsed) {
@@ -2301,7 +2309,11 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
       }
       group.source = source;
       group.sourceFormat = format;
-      group.paletteSlot = colorSlot;
+      // Each chain takes the hue the fewest chains on screen are using.
+      if (group.type === 'protein') {
+        const uses = chainColors.map((_, slot) => groups.filter(other => other.type === 'protein' && other.paletteSlot === slot).length);
+        group.paletteSlot = uses.indexOf(Math.min(...uses));
+      }
       group.id = ++groupId;
       group.hidden = false;
       group.center = [0, 0, 0];
@@ -2344,9 +2356,9 @@ async function addStructure(text, name, format = 'pdb', fit = true, placeApart =
   setTimeout(() => {
     for (const group of added) if (group.type === 'protein' && groups.includes(group)) {
       group.component.addRepresentation('surface', {
-        sele: 'not _H', color: '#b6c4cf', opacity: 0.52, side: 'front', roughness: 0.85,
+        sele: 'not _H', color: chainColors[group.paletteSlot].surface, opacity: 0.25, side: 'front', roughness: 0.85,
         depthWrite: false,
-        surfaceType: 'ms', scaleFactor: 0.75, smooth: 1, useWorker: true, disablePicking: true
+        surfaceType: 'av', scaleFactor: 1.5, smooth: 0, useWorker: true, disablePicking: true
       });
     }
   }, 0);
