@@ -1,3 +1,4 @@
+import { prepareHbondRoles, hbondCandidate } from './hbond.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { refineLigand } from './ligand-optimize.js';
 import { addAtomPosition, closeRingGeometry } from './ligand-edit.js';
@@ -5,6 +6,7 @@ import { joinLigandPose } from './ligand-join.js';
 import { buildFragment, fuseRing, pegFragment, ringTemplates, standaloneFragment } from './ligand-fragments.js';
 import { hasDistortedAromaticBonds, hasDistortedBondLengths, planarizeSp2Geometry, relaxAddedGeometry } from './ligand-geometry.js';
 import { optimizePpi } from './ppi-optimize.js';
+import { clashCount, hasInvertedStereo, settleRefinement } from './ligand-settle.js';
 import { winnowLines } from './contact-winnow.js';
 import { cageDistortion, relaxMolecule } from './ligand-forcefield.js';
 import { coordinatesMetal, vdwRadius as radius } from './elements.js';
@@ -65,12 +67,17 @@ function neighbors(map, point, reach = 1, result = []) {
 function worldPoints(group, matrix) {
   const m = new Matrix4().fromArray(matrix);
   const point = new Vector3();
-  const isWater = group.type === 'ligand' && group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D').length === 1 &&
-    group.atoms.some(atom => atom.element === 'O');
-  return group.atoms.map(atom => {
+  return group.atoms.map((atom, i) => {
     point.set(atom.x, atom.y, atom.z).applyMatrix4(m);
-    return { x: point.x, y: point.y, z: point.z, r: radius(atom.element), element: atom.element,
-      residue: atom.residue, resName: atom.resName, atomName: atom.atomName, isWater };
+    const role = group.hbondRoles?.[i];
+    const result = { x: point.x, y: point.y, z: point.z, r: radius(atom.element), element: atom.element,
+      residue: atom.residue, resName: atom.resName, atomName: atom.atomName, donor: role?.donor, acceptor: role?.acceptor };
+    if (role?.donor) result.hydrogens = role.hydrogens.map(index => {
+      const h = (group.chemistryAtoms || group.atoms)[index];
+      point.set(h.x, h.y, h.z).applyMatrix4(m);
+      return { x: point.x, y: point.y, z: point.z };
+    });
+    return result;
   });
 }
 function editEnvironment(message, centers) {
@@ -262,9 +269,7 @@ function contactKind(a, b, d2) {
   if (disulfide(a, b, d2)) return null;
   if (d2 < (a.r + b.r - 0.6) ** 2) return 'clash';
   if (d2 <= 4 ** 2 && ((basicAtom(a) && acidicAtom(b)) || (basicAtom(b) && acidicAtom(a)))) return 'salt';
-  if (d2 >= 2.4 ** 2 && d2 <= 3.5 ** 2 &&
-      ((a.element === 'N' && b.element === 'O') || (a.element === 'O' && b.element === 'N') ||
-       a.element === 'O' && b.element === 'O' && (a.isWater || b.isWater))) return 'hbond';
+  if (hbondCandidate(a, b, d2)) return 'hbond';
   if (a.element === 'C' && b.element === 'C' && d2 <= 4 ** 2) return 'hydrophobic';
   if (d2 <= 4 ** 2 && ['N', 'O', 'S'].includes(a.element) && ['N', 'O', 'S'].includes(b.element)) return 'polar';
   return null;
@@ -376,16 +381,6 @@ function score(message) {
 }
 
 const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-// True when a remembered stereocentre has the opposite handedness to the one recorded for it.
-function hasInvertedStereo(atoms, designated) {
-  return designated.some(([j, a, b, c, sign]) => {
-    if (![j, a, b, c].every(index => atoms[index])) return false;
-    const [u, v, w] = [a, b, c].map(index => [atoms[index].x - atoms[j].x, atoms[index].y - atoms[j].y,
-      atoms[index].z - atoms[j].z]);
-    return sign * (u[0] * (v[1] * w[2] - v[2] * w[1]) + u[1] * (v[2] * w[0] - v[0] * w[2]) +
-      u[2] * (v[0] * w[1] - v[1] * w[0])) < 0;
-  });
-}
 // Whole-ligand Optimize: repair strongly distorted input, then relax alone or refine against nearby objects.
 // Returns { positions } or null when nothing needs to move.
 function optimizeWholeLigand(message, designated) {
@@ -397,7 +392,7 @@ function optimizeWholeLigand(message, designated) {
     hasDistortedAromaticBonds(projected, bonds) ||
     message.relaxInternal && atoms.length <= 24 && hasDistortedBondLengths(projected, bonds);
   // Relaxing from the original input (not the planarized copy) keeps a second click a no-op.
-  const start = needsInternalRelax ? relaxMolecule(atoms, bonds, { stereo: designated }) : projected;
+  let start = needsInternalRelax ? relaxMolecule(atoms, bonds, { stereo: designated }) : projected;
   const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
   for (const atom of atoms) for (const [axis, value] of [atom.x, atom.y, atom.z].entries()) {
     bounds[axis][0] = Math.min(bounds[axis][0], value - 26);
@@ -411,9 +406,17 @@ function optimizeWholeLigand(message, designated) {
         atom.z >= bounds[2][0] && atom.z <= bounds[2][1])
       .map(atom => ({ ...atom, groupId: item.id, groupType: group.type })) : [];
   });
-  const { tick } = progressReporter(message.revision);
-  let result = environment.length ? refineLigand(start, bonds, environment, message.targetId,
-    message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type, optimizeTimeLimit, tick, designated) :
+  // Beside other objects, never let the cosmetic projection add a clash or invert stereo: keep the input pose then,
+  // so a later click neither applies that projection nor sees it as a move.
+  if (!needsInternalRelax && environment.length && (clashCount(projected, environment) > clashCount(atoms, environment) ||
+      hasInvertedStereo(projected, designated))) start = atoms;
+  const { tick, deadline } = progressReporter(message.revision);
+  const targetType = message.targetId === null ? 'mixed' : groups.get(message.targetId)?.type;
+  // Each refinement gets only what is left of the one shared budget (a refinement always runs its first pass).
+  const refine = pose => refineLigand(pose, bonds, environment, message.targetId, targetType,
+    Math.max(1, deadline - performance.now()), tick, designated);
+  const hasTime = () => performance.now() < deadline;
+  let result = environment.length ? settleRefinement(start, bonds, environment, designated, refine, hasTime) :
     { positions: (needsInternalRelax ? start : relaxMolecule(atoms, bonds, { stereo: designated }))
       .map(atom => [atom.x, atom.y, atom.z]) };
   if (!result && start.some((atom, i) => moved(atom, atoms[i]) > 0.01))
@@ -424,6 +427,7 @@ function optimizeWholeLigand(message, designated) {
 self.onmessage = event => {
   const message = event.data;
   if (message.type === 'add') {
+    message.group.hbondRoles = prepareHbondRoles(message.group);
     message.group.ownSasa = message.fastOnly ? new Map() : ownSasa(message.group);
     message.group.rings = makeRings(message.group);
     message.group.cations = message.group.type === 'protein' ? message.group.atoms.flatMap((atom, i) =>
@@ -440,6 +444,10 @@ self.onmessage = event => {
       group.atoms.forEach((atom, i) => {
         [atom.x, atom.y, atom.z] = message.positions[i];
       });
+      if (message.chemistryPositions && group.chemistryAtoms?.length === message.chemistryPositions.length) {
+        group.chemistryAtoms.forEach((atom, i) => { [atom.x, atom.y, atom.z] = message.chemistryPositions[i]; });
+        group.hbondRoles = prepareHbondRoles(group);
+      }
       group.rings = makeRings(group);
       frameCache.delete(message.id);
       pairCache.clear();

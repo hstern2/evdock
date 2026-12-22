@@ -5,6 +5,7 @@ import { standaloneRing, fuseRing } from '../src/ligand-fragments.js';
 import { planarizeSp2Geometry, relaxAddedGeometry } from '../src/ligand-geometry.js';
 import { addAtomPosition, closeRingGeometry } from '../src/ligand-edit.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import { vdwRadius } from '../src/elements.js';
 
 const messages = [];
 globalThis.self = { postMessage: message => messages.push(message) };
@@ -110,7 +111,7 @@ test('worker optimizes a single drawn oxygen against another ligand', () => {
 test('two single-oxygen molecules at contact distance are H-bond candidates', () => {
   for (const [id, x] of [[942, 0], [943, 2.8]])
     send({ type: 'add', fastOnly: true, group: { id, type: 'ligand', atoms: [
-      { x, y: 0, z: 0, element: 'O', residue: 'MOL' }
+      { x, y: 0, z: 0, element: 'O', residue: 'HOH' }
     ] } });
   const result = send({ type: 'score', fast: true, transforms: [942, 943].map(id =>
     ({ id, matrix: new Matrix4().toArray() })) });
@@ -278,6 +279,63 @@ test('one click settles a drawn fused ring in the 7AMA protein pocket', () => {
     [settled[i].x, settled[i].y, settled[i].z]) < 0.05));
   assert.equal(send({ type: 'optimizeLigand', id: 906, atoms: settled,
     bonds: ligand.bonds, targetId: null, transforms }).result, null);
+});
+
+test('pocket refinement and sp2 projection settle together on the first click (reduced 7AMA case)', () => {
+  const ring = standaloneRing('phenyl', [-15.802, -12.761, -16.577], [1, 0, 0], [0, 1, 0]);
+  const ligand = fuseRing(ring.atoms, ring.bonds, 0, 1, 'cyclopentyl');
+  // Two pocket atoms of the 7AMA fixture: enough to make refinement leave a ~0.01 A sp2 residual.
+  const pocket = [[-12.931, -10.680, -16.330, 'O'], [-11.179, -9.263, -16.101, 'N']]
+    .map(([x, y, z, element], i) => ({ x, y, z, element, residue: `R${i}`, resName: 'ALA', atomName: `C${i}` }));
+  send({ type: 'add', fastOnly: true, group: { id: 915, type: 'protein', atoms: pocket } });
+  const transforms = [{ id: 915, matrix: new Matrix4().toArray() }];
+  const run = atoms => send({ type: 'optimizeLigand', id: 916, atoms, bonds: ligand.bonds, targetId: null, transforms }).result;
+  const first = run(ligand.atoms);
+  assert.ok(first && first.before > 0 && first.after === 0);
+  const settled = ligand.atoms.map((atom, i) => ({ ...atom,
+    x: first.positions[i][0], y: first.positions[i][1], z: first.positions[i][2] }));
+  // Already a fixed point of the planarity projection (not merely within the 0.01 A no-op cutoff).
+  planarizeSp2Geometry(settled, ligand.bonds).forEach((atom, i) =>
+    assert.ok(distance([atom.x, atom.y, atom.z], first.positions[i]) < 1e-4));
+  // Clash clearance and bond geometry survive.
+  for (const atom of settled) for (const other of pocket)
+    assert.ok(distance([atom.x, atom.y, atom.z], [other.x, other.y, other.z]) >=
+      vdwRadius(atom.element) + vdwRadius(other.element) - 0.6);
+  // Bond lengths stay chemically sensible (aromatic ~1.40, drawn sp3 pulled toward ~1.53, never stretched).
+  for (const [a, b] of ligand.bonds)
+    assert.ok(distance(first.positions[a], first.positions[b]) > 1.38 &&
+      distance(first.positions[a], first.positions[b]) < 1.57);
+  assert.equal(run(settled), null);
+  assert.equal(run(settled), null);
+});
+
+test('Optimize does not let sp2 projection add a pocket clash, and stays idempotent', () => {
+  const ring = standaloneRing('phenyl', [0, 0, 0], [1, 0, 0], [0, 1, 0]);
+  const atoms = ring.atoms.map(atom => ({ ...atom }));
+  atoms[0].z += 0.12; // lifted out of plane; flattening moves it toward the pocket atom below
+  const limit = vdwRadius('C') * 2 - 0.6;
+  const pocket = [{ x: atoms[0].x, y: atoms[0].y, z: atoms[0].z - (limit + 0.02), element: 'C',
+    residue: 'R1', resName: 'ALA', atomName: 'CB' }];
+  const flat = planarizeSp2Geometry(atoms, ring.bonds);
+  assert.ok(distance([flat[0].x, flat[0].y, flat[0].z], [pocket[0].x, pocket[0].y, pocket[0].z]) < limit);
+  send({ type: 'add', fastOnly: true, group: { id: 917, type: 'protein', atoms: pocket } });
+  const transforms = [{ id: 917, matrix: new Matrix4().toArray() }];
+  let current = atoms;
+  const clashes = list => list.filter(atom => distance([atom.x, atom.y, atom.z],
+    [pocket[0].x, pocket[0].y, pocket[0].z]) < limit).length;
+  let moves = 0;
+  for (let click = 0; click < 3; click++) {
+    const result = send({ type: 'optimizeLigand', id: 918, atoms: current, bonds: ring.bonds,
+      targetId: null, transforms }).result;
+    if (!result) continue;
+    moves++;
+    current = current.map((atom, i) => ({ ...atom, x: result.positions[i][0], y: result.positions[i][1],
+      z: result.positions[i][2] }));
+    assert.equal(clashes(current), 0);
+  }
+  // Whatever it does, it must settle on the first click: later clicks are no-ops.
+  assert.ok(moves <= 1);
+  assert.equal(clashes(current), 0);
 });
 
 test('geometry-only Optimize ignores imperceptible follow-up motion', () => {

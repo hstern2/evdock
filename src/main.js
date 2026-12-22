@@ -24,7 +24,7 @@ const optimizeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20
 const contactLegend = Object.entries(contactStyles).map(([kind, style]) => {
   const marks = style.parts.map(([from, to]) =>
     `<line x1="${2 + 32 * from}" x2="${2 + 32 * to}" y1="6" y2="6"/>`).join('');
-  return `<span title="${kind === 'hbond' || kind === 'salt' ? 'Distance-based candidate' : style.label}"><svg viewBox="0 0 36 12" aria-hidden="true" stroke="${style.color}">${marks}</svg>${style.label}</span>`;
+  return `<span title="${kind === 'hbond' ? 'Chemical-role and distance candidate; explicit H geometry when available' : kind === 'salt' ? 'Distance-based candidate' : style.label}"><svg viewBox="0 0 36 12" aria-hidden="true" stroke="${style.color}">${marks}</svg>${style.label}</span>`;
 }).join('');
 
 document.getElementById('app').innerHTML = [
@@ -948,7 +948,8 @@ function ligandWorldSnapshot(positions) {
 function syncAtomWorkers(group) {
   const positions = group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D')
     .map(atom => [atom.x - group.center[0], atom.y - group.center[1], atom.z - group.center[2]]);
-  const message = { type: 'updateAtoms', id: group.id, positions };
+  const chemistryPositions = group.atoms.map(atom => [atom.x - group.center[0], atom.y - group.center[1], atom.z - group.center[2]]);
+  const message = { type: 'updateAtoms', id: group.id, positions, chemistryPositions };
   analysis.postMessage(message);
   liveAnalysis.postMessage(message);
 }
@@ -1070,11 +1071,29 @@ function heavyGraph(graph) {
     index.has(a) && index.has(b) ? [[index.get(a), index.get(b), order]] : []), index };
 }
 function workerModel(group) {
-  return { id: group.id, source: group.source, type: group.type,
-    atoms: group.atoms.filter(atom => atom.element !== 'H' && atom.element !== 'D').map(atom => ({
-      x: atom.x - group.center[0], y: atom.y - group.center[1], z: atom.z - group.center[2],
-      element: atom.element, residue: atom.residue, resName: atom.line.slice(17, 20).trim(), atomName: atom.atomName
-    })) };
+  const chemistryAtoms = group.atoms.map(atom => ({
+    x: atom.x - group.center[0], y: atom.y - group.center[1], z: atom.z - group.center[2],
+    element: atom.element, residue: atom.residue, resName: atom.line.slice(17, 20).trim(), atomName: atom.atomName,
+    formalCharge: /^\d[+-]$/.test(atom.line.slice(78, 80)) ? Number(atom.line[78]) * (atom.line[79] === '-' ? -1 : 1) : undefined
+  }));
+  const model = { id: group.id, source: group.source, type: group.type, chemistryAtoms,
+    atoms: chemistryAtoms.filter(atom => atom.element !== 'H' && atom.element !== 'D') };
+  // The original SDF or an edited graph retains bond orders; PDB reconstruction
+  // can contain guessed connectivity and does not establish ligand chemistry.
+  if (group.type === 'ligand' && group.sourceFormat === 'sdf' && group.nglStructure &&
+      group.component.structure.atomStore.count === group.atoms.length) {
+    const store = group.component.structure.atomStore;
+    const aligned = group.atoms.every((atom, i) =>
+      Math.abs(store.x[i] - chemistryAtoms[i].x) < 0.03 &&
+      Math.abs(store.y[i] - chemistryAtoms[i].y) < 0.03 &&
+      Math.abs(store.z[i] - chemistryAtoms[i].z) < 0.03);
+    if (!aligned) return model;
+    const bonds = group.component.structure.bondStore;
+    chemistryAtoms.forEach((atom, i) => { atom.formalCharge = store.formalCharge?.[i] ?? 0; });
+    model.chemistryBonds = Array.from({ length: bonds.count }, (_, i) =>
+      [bonds.atomIndex1[i], bonds.atomIndex2[i], bonds.bondOrder[i]]);
+  }
+  return model;
 }
 function syncWorkerModel(group) {
   const model = workerModel(group);
